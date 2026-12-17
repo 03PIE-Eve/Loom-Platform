@@ -2,9 +2,22 @@
 
 五个 C++17 通用服务各自生成一个可安装的 Qt 原生包。装配方也可用同一份定义在 Kernel 内登记 Runtime。平台与测试均可在不下载任何 AI 仓库的条件下运行。见[设计记录](DESIGN.md)。
 
-## P1-2 原生插件
+## 安装 0.1.0 原生服务
 
-需要同一提交构建的 Loom 主线宿主和 SDK，以及契约包 1.1.0。精确提交见[验证工作流](.github/workflows/verify.yml)。正式版 Workbench 2.0.0 和主线均标记 SDK 0.5.0、契约 8，只有主线包含 `IQtServicePluginV1` 与 `workspace.origin`。不要把测试包用于已发布的 2.0.0 安装器。
+使用 [Loom 2.1.0](https://github.com/03PIE-Eve/Loom/releases/tag/v2.1.0) Windows x64 工作台。2.0.0 缺少原生服务声明和工作区来源查询。
+
+从[发行页](https://github.com/03PIE-Eve/Loom-Platform/releases/tag/v0.1.0)下载所需的 `.pluginpkg` 和 `SHA256SUMS`，也可以用 GitHub CLI 一次下载五个包。核对摘要后，在扩展管理器中逐个选择本地包。无需解压或安装开发契约。
+
+```powershell
+gh release download v0.1.0 -R 03PIE-Eve/Loom-Platform -p '*.pluginpkg' -p SHA256SUMS
+Get-FileHash -Algorithm SHA256 .\*.pluginpkg
+```
+
+需要调用业务能力时先装 Permission，再装 Capability。带进度和取消的发布者还需要 Task。Storage 和 Observability 按需安装。服务本身不添加业务命令。五个包支持同镜像启停和重建，不支持跨镜像状态转移。
+
+## 从源码构建
+
+准备 [Workbench SDK 2.1.0](https://github.com/03PIE-Eve/Loom/releases/tag/sdk-v2.1.0) 和 [Platform Contracts 1.1.0](https://github.com/03PIE-Eve/Loom-Platform-Contracts/releases/tag/v1.1.0)。精确提交见[验证工作流](.github/workflows/verify.yml)。
 
 在匹配的 MSVC x64 PowerShell 中指定安装前缀和静态 SQLite 开发库。使用动态 CRT 编译 SQLite，避免存储包依赖额外 DLL。
 
@@ -15,7 +28,7 @@ cmake -S . -B build/native -G Ninja -DCMAKE_BUILD_TYPE=Release -DLOOM_BUILD_NATI
 cmake --build build/native --target platform_packages
 ```
 
-在扩展管理器中依次安装 `build/native/native` 内的 Permission、Capability、Task、Storage 和 Observability 包。可按需省去独立服务。五个包都声明 `recreate`，支持同镜像启停和重建，未声明跨镜像状态转移。服务包不创建业务能力。业务需要单独安装发布适配器。
+本地生成的插件包位于 `build/native/native`。
 
 [Windows 端到端验收](tests/native/verify.ps1)使用包含 Loom、Loom-Platform-Contracts、Loom-Runtime-Logs、Loom-Workspace-Extensions、Loom-Desktop-Ela 的同级源码目录。在匹配的开发终端设置 `PLUGIN_RUNTIME_QT5152_ROOT`，用 PowerShell 7.4 及以上执行 `./tests/native/verify.ps1 -Sources .. -Work ./build/acceptance`。它从固定摘要的上游源码构建 SQLite，单独生成宿主、安装版 SDK 和九个包，用三个预装角色启动隔离的测试工作区。
 
