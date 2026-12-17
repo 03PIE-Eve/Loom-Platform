@@ -1,10 +1,31 @@
 # Loom Platform
 
-通用服务的 C++17 实现与独立验收工程。五个服务分别生成静态库，由装配方在同一 Kernel 中登记 Runtime。工具桥默认关闭。当前交付范围是服务协作与生命周期测试，工作台原生安装包和审批界面留在后续阶段。见[设计记录](DESIGN.md)。
+五个 C++17 通用服务各自生成一个可安装的 Qt 原生包。装配方也可用同一份定义在 Kernel 内登记 Runtime。平台与测试均可在不下载任何 AI 仓库的条件下运行。见[设计记录](DESIGN.md)。
 
-## 构建
+## P1-2 原生插件
 
-先按 [Loom-Platform-Contracts](https://github.com/03PIE-Eve/Loom-Platform-Contracts) 的说明安装 1.0.0 契约。只从安装目录获取 Loom::Contracts。使用 CMake 3.21 以上版本。默认存储目标需要 SQLite 3.24 以上开发库，可用 `-DLOOM_BUILD_STORAGE=OFF` 关闭。
+需要同一提交构建的 Loom 主线宿主和 SDK，以及契约包 1.1.0。精确提交见[验证工作流](.github/workflows/verify.yml)。正式版 Workbench 2.0.0 和主线均标记 SDK 0.5.0、契约 8，只有主线包含 `IQtServicePluginV1` 与 `workspace.origin`。不要把测试包用于已发布的 2.0.0 安装器。
+
+在匹配的 MSVC x64 PowerShell 中指定安装前缀和静态 SQLite 开发库。使用动态 CRT 编译 SQLite，避免存储包依赖额外 DLL。
+
+```powershell
+cmake -S . -B build/native -G Ninja -DCMAKE_BUILD_TYPE=Release -DLOOM_BUILD_NATIVE=ON -DBUILD_TESTING=OFF `
+  "-DCMAKE_PREFIX_PATH=$env:LOOM_CONTRACTS;$env:PLUGIN_RUNTIME_WORKBENCH_SDK;$env:PLUGIN_RUNTIME_QT5152_ROOT" `
+  "-DSQLite3_INCLUDE_DIR=$env:SQLITE_INCLUDE" "-DSQLite3_LIBRARY=$env:SQLITE_LIB"
+cmake --build build/native --target platform_packages
+```
+
+在扩展管理器中依次安装 `build/native/native` 内的 Permission、Capability、Task、Storage 和 Observability 包。可按需省去独立服务。五个包都声明 `recreate`，支持同镜像启停和重建，未声明跨镜像状态转移。服务包不创建业务能力。业务需要单独安装发布适配器。
+
+[Windows 端到端验收](tests/native/verify.ps1)使用包含 Loom、Loom-Platform-Contracts、Loom-Runtime-Logs、Loom-Workspace-Extensions、Loom-Desktop-Ela 的同级源码目录。在匹配的开发终端设置 `PLUGIN_RUNTIME_QT5152_ROOT`，用 PowerShell 7.4 及以上执行 `./tests/native/verify.ps1 -Sources .. -Work ./build/acceptance`。它从固定摘要的上游源码构建 SQLite，单独生成宿主、安装版 SDK 和九个包，用三个预装角色启动隔离的测试工作区。
+
+- 首次启动先编辑普通文档。独立桌面命令和自动化插件以各自身份调用同一导出能力。确认窗口由测试驱动点击，生产实现没有自动批准路径。
+- 检验拒绝、撤回、重放、取消、任务进度和阶段关联。撤下五个服务后仍能编辑同一代草稿。关闭追踪、管理器和桌面，已获批准的后台导出继续提交原快照。
+- 在存储重挂及第二次进程启动时只读核对稳定分区、修订和事务回滚。测试包与五个服务包分开保存。
+
+## 便携构建
+
+先按 [Loom-Platform-Contracts](https://github.com/03PIE-Eve/Loom-Platform-Contracts) 的说明安装 1.1.0 契约。只从安装目录获取 Loom::Contracts。使用 CMake 3.21 以上版本。默认存储目标需要 SQLite 3.24 以上开发库，可用 `-DLOOM_BUILD_STORAGE=OFF` 关闭。
 
 Windows 使用与 PluginRuntime SDK 0.5.0 匹配的 MSVC x64、动态 CRT 和单配置构建。将 SDK 的 bin 目录加入 PATH。PowerShell 示例使用已安装的两个前缀。
 
@@ -32,24 +53,24 @@ ctest --test-dir build/base --output-on-failure
 
 | 构建目标 | 运行时职责 | 退出影响 |
 | --- | --- | --- |
-| Loom::Permission | 装配方保留 approve 和 revoke，只登记 runtime | 未核销批准失效，目录和调用者等待 |
-| Loom::Capability | 目录依赖审批。单独的发布实例连接业务 Endpoint 和目录 | 发布者退出即撤回相应能力，业务本身继续运行 |
+| Loom::Permission | 由装配方注入审阅方式，账本同时提供 Consent 和 Permission | 未核销批准失效，目录和调用者等待 |
+| Loom::Capability | 目录依赖审批。Loom::Publication 只连接 Endpoint 和目录 | 发布者退出即撤回相应能力，业务本身继续运行 |
 | Loom::Task | 仅 Tracked 发布者绑定任务服务 | 相应发布者等待，Direct 仍可调用 |
 | Loom::Observability | 独立子实例订阅目录，保存最近 512 个阶段 | 目录、业务、在途调用和其他订阅者不换代 |
-| Loom::Storage | 装配者将运行定义绑定至稳定命名空间 | 重开数据库并重新绑定后按修订读取 |
+| Loom::Storage | 由工作台来源查询解析模块和插件的稳定命名空间 | 重开数据库并重新绑定后按修订读取 |
 | Loom::AiBridge | [工具桥](include/loom_platform/ai_bridge.hpp)按发布修订解析结构化调用 | 仅工具消费者等待 |
 
 ## 业务接入
 
 1. 普通业务发布 Endpoint。用 RealmMap 隔离业务入口，只把该映射交给业务和相应的 publicationPlugin。每项能力单独发布，便于独立退役。
-2. 调用者用当前 Context 调用 prepare，可信审批方展示主体、能力、影响、权限和精确参数。用户同意后调用 approve。工具选择只包含名称和字段，授权号由可信端另行传递。
+2. 调用者用当前 Context 调用 prepare，可信审批方展示主体、能力、影响、权限和精确参数。通过 ServiceRef::invoke 调用 Consent::request，明确同意后取得单次编号。核销前可调用 withdraw 撤回。
 3. 通过 ServiceRef::invoke 调用 call。目录按当前发布与实际主体重新核对请求。一次批准核销后，即使业务失败也不能重用。业务持有输出直至工作完成，调用者只在成功后读取 Receipt。
 4. 受管任务用操作号查询进度及申请取消。只有业务确认取消才能进入 Cancelled，已成功提交的副作用仍按成功处理。发布者或调用者退役后丢弃迟到输出。
 
 ## 边界与验证
 
-同进程服务面向可信插件。批准约束经过目录的调用。每个权限工厂一次只能激活一份，最多保留 1,024 条未核销授权，关闭审批页面时应撤销未使用的批准。任务上限 512 条，满时先回收已结束项。阶段记录不承担持久审计。
+同进程服务面向可信插件。批准约束经过目录的调用。每份权限账本最多保留 1,024 条未核销授权。发起者或权限服务退役会使相应批准失效。任务上限 512 条，满时先回收已结束项。阶段记录不承担持久审计。
 
-存储为同步短事务，单批最多 64 个键、1 MiB 数据。新运行定义必须显式绑定。替换中的候选不能提前访问在线目录和数据。业务代码应在候选提交后重新装配发布者。
+存储为同步短事务，单批最多 64 个键、1 MiB 数据。原生包在用户工作台数据目录的 `org.loom.platform.storage/records.sqlite` 中，按模块和插件标识划分命名空间。不同工作区内同一插件共享数据。替换中的候选不能提前访问在线目录和数据。业务代码应在候选提交后重新装配发布者。
 
 [服务回归](tests/services.cpp)包含停用与重挂、审批范围、协作取消和工具桥。重点检查 platform.optional 和 platform.observation 的运行代次及真实调用结果。[存储回归](tests/storage.cpp)检查事务回滚、命名空间和重启重开。

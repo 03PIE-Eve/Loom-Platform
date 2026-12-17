@@ -1,0 +1,25 @@
+/** @file scenario.hpp
+ * @brief 无 AI 业务包与验收端共享的值和测试控制入口，不暴露上下文或宿主。
+ */
+#pragma once
+#include <loom_platform/contracts.hpp>
+
+namespace plugin_runtime::sample {
+using namespace loom::platform;
+inline const ServiceKey menuKey{"sample.menu"}, scriptKey{"sample.script"}, gateKey{"sample.gate"};
+inline constexpr char exportId[] = "document.export";
+
+/** @brief 在文件提交前停下，便于确定性地测试取消和桌面退出。 */
+struct Gate {
+    std::function<void()> finish;
+};
+
+/** @brief 两个独立入口均以自己的身份申请和使用授权。 */
+struct Client {
+    std::function<Task<void>(Fields, std::shared_ptr<OperationId>)> request;
+    std::function<bool(OperationId)> withdraw;
+    std::function<Task<void>(Fields, OperationId, std::shared_ptr<Receipt>)> submit;
+    std::function<JobSnapshot(OperationId)> inspect;
+    std::function<bool(OperationId)> cancel;
+};
+} // namespace plugin_runtime::sample

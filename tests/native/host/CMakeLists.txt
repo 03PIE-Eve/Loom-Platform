@@ -1,0 +1,38 @@
+# 只有验收程序需要宿主源码。生产 DLL 和样例在另一构建树内消费安装后的 SDK。
+cmake_minimum_required(VERSION 3.21)
+project(PlatformAcceptance LANGUAGES C CXX)
+set(BUILD_TESTING OFF)
+set(PLUGIN_RUNTIME_BUILD_EXAMPLES OFF)
+set(PLUGIN_RUNTIME_BUILD_WORKBENCH ON)
+set(PLUGIN_RUNTIME_REQUIRE_QT5152 ON)
+set(PLUGIN_RUNTIME_INSTALL_SDK ON)
+find_package(Qt5 5.15.2 EXACT CONFIG REQUIRED COMPONENTS Core Widgets Test)
+add_subdirectory("${LOOM_SOURCE}" loom)
+
+# 复用工作台隔离安装目录和两次启动流程，通过独立测试目标提供本场景的业务步骤。
+set(probe "${LOOM_SOURCE}/tests/platform_update")
+add_executable(platform_export ../acceptance.cpp "${probe}/bundle_probe.cpp"
+    "${probe}/staged_notifications.cpp" "${probe}/staged_desktop_lifecycle.cpp" "${probe}/staged_output_archive.cpp")
+find_path(contracts loom_platform/contracts.hpp REQUIRED)
+target_include_directories(platform_export PRIVATE "${contracts}" "${LOOM_SOURCE}/tests/host/live")
+target_link_libraries(platform_export PRIVATE plugin_runtime_external_workbench Qt5::Test)
+target_compile_definitions(platform_export PRIVATE PLUGIN_RUNTIME_DESKTOP_LIFECYCLE_SECONDS=60)
+set_target_properties(platform_export PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+plugin_runtime_target_defaults(platform_export)
+
+set(files)
+foreach(lib IN ITEMS PluginRuntime::Core PluginRuntime::Qt PluginRuntime::Ui Qt5::Core Qt5::Gui Qt5::Widgets Qt5::Test)
+    list(APPEND files "$<TARGET_FILE:${lib}>")
+endforeach()
+foreach(service IN ITEMS permission capability task storage observability)
+    list(APPEND files "${PACKAGES}/native/loom_platform_${service}.pluginpkg")
+endforeach()
+foreach(sample IN ITEMS document export menu script)
+    list(APPEND files "${PACKAGES}/tests/native/sample_${sample}.pluginpkg")
+endforeach()
+string(JOIN "\n" manifest ${files})
+file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/files.txt" CONTENT "${manifest}" NEWLINE_STYLE UNIX)
+enable_testing()
+add_test(NAME platform.native_export COMMAND platform_export --live-update "${CMAKE_BINARY_DIR}/bin"
+    "$<TARGET_FILE:Qt5::QOffscreenIntegrationPlugin>" "${CMAKE_BINARY_DIR}/files.txt")
+set_tests_properties(platform.native_export PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 105)
