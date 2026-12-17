@@ -1,0 +1,65 @@
+name: Verify platform services
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  services:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: 03PIE-Eve/Loom-Platform-Contracts
+          ref: 0187401b45575a66594c6770929045e955ae10d0
+          path: contracts
+          persist-credentials: false
+      - name: Install contracts
+        run: |
+          cmake -S contracts -B contract-build -DBUILD_TESTING=OFF
+          cmake --install contract-build --prefix prefix
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        if: runner.os == 'Linux'
+        with:
+          repository: 03PIE-Eve/Loom
+          ref: 8e2e420df725cbbb8ae43da6a49c668fa62fa7156bce9a2ccc21bd10711debc1
+          path: loom
+          persist-credentials: false
+      - name: Test all services and the optional adapter
+        if: runner.os == 'Linux'
+        run: |
+          (cd loom && cmake --preset core-gcc-release && cmake --build --preset core-gcc-release --target plugin_runtime_core --parallel 3)
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DLOOM_BUILD_AI_BRIDGE=ON \
+            -DCMAKE_PREFIX_PATH="$PWD/prefix" -DLOOM_SDK_INCLUDE="$PWD/loom/sdk/include" \
+            -DLOOM_CORE_ARCHIVE="$PWD/loom/build/core-gcc-release/src/core/libplugin_runtime_core.a"
+          cmake --build build --parallel 3
+          ctest --test-dir build --no-tests=error --output-on-failure
+      - name: Test the minimal configuration with the installed Workbench SDK
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $sdk = Join-Path $env:RUNNER_TEMP 'sdk'
+          $vs = Join-Path $env:RUNNER_TEMP 'WorkbenchBuildTools'
+          Invoke-WebRequest 'https://github.com/03PIE-Eve/Loom/releases/download/sdk-v2.0.0/Workbench-SDK-2.0.0-windows-x64.zip' -OutFile sdk.zip
+          if ((Get-FileHash sdk.zip).Hash -ine '5c0edfeffd7f853624279c3a5497b56876b979273de8fd4a07c2c7ed7f399906') {
+            throw 'SDK checksum mismatch'
+          }
+          Expand-Archive sdk.zip $sdk
+          & "$sdk/share/PluginRuntime/workbench/tools/install-release-msvc.ps1" -Destination $vs
+          $toolset = (Get-Content "$sdk/sdk-build.json" -Raw | ConvertFrom-Json).vcToolsVersion
+          Import-Module "$vs/Common7/Tools/Microsoft.VisualStudio.DevShell.dll"
+          Enter-VsDevShell -VsInstallPath $vs -Arch amd64 -HostArch amd64 -SkipAutomaticLocation -DevCmdArguments "-vcvars_ver=$toolset"
+          $env:Path = "$sdk/bin;$env:Path"
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_PREFIX_PATH=$PWD/prefix;$sdk" -DLOOM_BUILD_STORAGE=OFF
+          cmake --build build --parallel 3
+          ctest --test-dir build --no-tests=error --output-on-failure
