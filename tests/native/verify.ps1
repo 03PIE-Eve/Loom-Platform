@@ -38,7 +38,7 @@ $env:PLUGIN_RUNTIME_WORKBENCH_SDK = "$Work/sdk"
 $env:Path = "$qt/bin;$Work/sdk/bin;$env:Path"
 cmake -S $root -B "$Work/platform" @common "-DCMAKE_PREFIX_PATH=$qt;$Work/prefix;$Work/sdk" `
     "-DSQLite3_INCLUDE_DIR=$sqlite" "-DSQLite3_LIBRARY=$Work/sqlite3.lib" "-DLOOM_SOURCE:PATH=$loom" `
-    -DLOOM_BUILD_NATIVE=ON -DLOOM_BUILD_AI_BRIDGE=OFF
+    -DLOOM_BUILD_NATIVE=ON
 cmake --build "$Work/platform" --parallel 3
 ctest --test-dir "$Work/platform" --output-on-failure --no-tests=error --output-junit "$Work/services.xml"
 

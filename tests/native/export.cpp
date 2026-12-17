@@ -26,6 +26,8 @@ struct Export final : Endpoint {
     Task<void> run(Fields input, std::optional<Progress> progress, std::shared_ptr<Fields> result) override
     {
         if (!progress || !progress->report(50)) return failedTask(makeError(ErrorCode::InvalidArgument, "no task"));
+        ++gate->started;
+        gate->stopping = [token = progress->cancellation] { return token.isCancellationRequested(); };
         const auto path = std::get<std::string>(input.at("path"));
         Promise<void> commit, done;
         const auto file = document.invoke([&](Document& doc) {
@@ -35,11 +37,12 @@ struct Export final : Endpoint {
             if (token.isCancellationRequested()) commit.reject(makeError(ErrorCode::OperationCancelled, "cancelled"));
             else commit.resolve();
         };
-        file.thenOn(scheduler, [done, commit, result, path](const Result<void>& saved) {
+        file.thenOn(scheduler, [done, commit, result, path, control = gate](const Result<void>& saved) {
             const auto decision = commit.task().tryResult();
             if (decision && !decision->hasValue()) done.reject(decision->error());
             else if (!saved.hasValue()) done.reject(saved.error());
             else {
+                ++control->committed;
                 result->emplace("path", path);
                 done.resolve();
             }

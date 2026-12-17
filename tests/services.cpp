@@ -3,9 +3,6 @@
  */
 #include "loom_platform/plugins.hpp"
 #include "loom_platform/publication.hpp"
-#ifdef LOOM_HAS_AI_BRIDGE
-#include "loom_platform/ai_bridge.hpp"
-#endif
 #include <plugin_runtime/kernel.hpp>
 #include <plugin_runtime/testing/fake_scheduler.hpp>
 #include <iostream>
@@ -392,61 +389,6 @@ void tasks(Environment& env)
     CHECK(!next.tryResult()->hasValue() && late->result.empty());
 }
 
-#ifdef LOOM_HAS_AI_BRIDGE
-/** @brief 工具桥按真实主体核销授权，拔出时不打断直接使用同一能力的业务。 */
-void bridge(Environment& env)
-{
-    auto before = env.business->snapshot().value();
-    auto userBefore = env.caller->snapshot().value();
-    auto adapter = env.add("bridge", bridgePlugin());
-    std::optional<pr::Context> model;
-    auto assistant = env.add("model.adapter", pr::Runtime([&](pr::Context ctx) {
-        model = ctx;
-        return pr::completedTask();
-    }, {pr::ServiceRequirement::of<ToolBridge>(bridgeKey)}));
-    auto ref = model->consume<ToolBridge>(bridgeKey).value();
-    Selection selection;
-    std::optional<Proposal> pending;
-    ref.withService([&](ToolBridge& bridge) {
-        const auto tools = bridge.tools().value();
-        CHECK(tools.size() == 1 && tools[0].parameters ==
-              R"({"type":"object","properties":{"id":{"type":"string"},"page":{"type":"integer"},)"
-              R"("scale":{"type":"number"},"preview":{"type":"boolean"}},)"
-              R"("required":["id"],"additionalProperties":false})");
-        selection = {tools[0].name, input};
-        pending = bridge.review(*model, selection).value();
-        CHECK(!bridge.review(*model, {"invented", input}).hasValue());
-    }).value();
-    auto invoke = [&](pr::OperationId grant, std::shared_ptr<Receipt> receipt){
-        auto task = ref.invoke([&](ToolBridge& bridge) {
-            return bridge.invoke(*model, selection, grant, receipt);
-        });
-        env.pump();
-        return task.tryResult()->hasValue();
-    };
-    auto answer = std::make_shared<Receipt>();
-    CHECK(!invoke({}, std::make_shared<Receipt>()));
-    CHECK(invoke(env.approve(*pending, model), answer) && answer->result == good);
-    env.doc->delay.emplace();
-    auto ordinary = std::make_shared<Receipt>();
-    auto businessCall = env.call(env.approve(), ordinary);
-    CHECK(!businessCall.isReady());
-    auto detached = adapter.stop();
-    env.pump();
-    CHECK(detached.tryResult()->value().quiescent);
-    CHECK(!ref.withService([](ToolBridge&){}).hasValue());
-    CHECK(assistant.snapshot().value().state == pr::InstanceState::Pending);
-    CHECK(!businessCall.isReady() && userBefore.epoch == env.caller->snapshot().value().epoch);
-    env.doc->delay->resolve();
-    env.pump();
-    CHECK(businessCall.tryResult()->hasValue() && ordinary->result == good);
-    auto retired = assistant.stop();
-    env.pump();
-    CHECK(retired.tryResult()->value().quiescent);
-    auto after = env.business->snapshot().value();
-    CHECK(before.instance == after.instance && before.epoch == after.epoch && env.doc->reads == 2);
-}
-#endif
 } // namespace
 
 /** @brief 每个用例在独立进程中运行，失败输出可复核的断言。 */
@@ -462,9 +404,6 @@ int main(int argc, char** argv)
         else if (mode == "tasks") tasks(env);
         else if (mode == "optional") optionalServices(env);
         else if (mode == "observation") observation(env);
-#ifdef LOOM_HAS_AI_BRIDGE
-        else if (mode == "bridge") bridge(env);
-#endif
         else throw std::invalid_argument("unknown test");
         env.close();
         std::cout << mode << " passed\n";

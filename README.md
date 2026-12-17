@@ -30,7 +30,7 @@ cmake --build build/native --target platform_packages
 
 本地生成的插件包位于 `build/native/native`。
 
-[Windows 端到端验收](tests/native/verify.ps1)使用包含 Loom、Loom-Platform-Contracts、Loom-Runtime-Logs、Loom-Workspace-Extensions、Loom-Desktop-Ela 的同级源码目录。在匹配的开发终端设置 `PLUGIN_RUNTIME_QT5152_ROOT`，用 PowerShell 7.4 及以上执行 `./tests/native/verify.ps1 -Sources .. -Work ./build/acceptance`。它从固定摘要的上游源码构建 SQLite，单独生成宿主、安装版 SDK 和九个包，用三个预装角色启动隔离的测试工作区。
+[Windows 端到端验收](tests/native/verify.ps1)使用包含 Loom、Loom-Platform-Contracts、Loom-Runtime-Logs、Loom-Workspace-Extensions、Loom-Desktop-Ela 的同级源码目录。在匹配的开发终端设置 `PLUGIN_RUNTIME_QT5152_ROOT`，用 PowerShell 7.4 及以上执行 `./tests/native/verify.ps1 -Sources .. -Work ./build/acceptance`。它从固定摘要的上游源码构建 SQLite，单独生成宿主、安装版 SDK、五个服务和五个样例包，用三个预装角色启动隔离的测试工作区。
 
 - 首次启动先编辑普通文档。独立桌面命令和自动化插件以各自身份调用同一导出能力。确认窗口由测试驱动点击，生产实现没有自动批准路径。
 - 检验拒绝、撤回、重放、取消、任务进度和阶段关联。撤下五个服务后仍能编辑同一代草稿。关闭追踪、管理器和桌面，已获批准的后台导出继续提交原快照。
@@ -48,7 +48,7 @@ cmake --build build/base
 ctest --test-dir build/base --output-on-failure
 ```
 
-Linux 便携测试使用同一版 Loom 的公开头和静态 Core。以下命令假定三个仓库同级，契约安装到其 out 目录。配置时另加 `-DLOOM_BUILD_AI_BRIDGE=ON` 可验证结构化工具适配，无需模型、网络或 AI 仓库。
+Linux 便携测试使用同一版 Loom 的公开头和静态 Core。以下命令假定三个仓库同级，契约安装到其 out 目录。这些测试无需模型或 AI 仓库。
 
 ```sh
 (cd ../Loom && cmake --preset core-gcc-release && cmake --build --preset core-gcc-release --target plugin_runtime_core)
@@ -71,7 +71,6 @@ ctest --test-dir build/base --output-on-failure
 | Loom::Task | 仅 Tracked 发布者绑定任务服务 | 相应发布者等待，Direct 仍可调用 |
 | Loom::Observability | 独立子实例订阅目录，保存最近 512 个阶段 | 目录、业务、在途调用和其他订阅者不换代 |
 | Loom::Storage | 由工作台来源查询解析模块和插件的稳定命名空间 | 重开数据库并重新绑定后按修订读取 |
-| Loom::AiBridge | [工具桥](include/loom_platform/ai_bridge.hpp)按发布修订解析结构化调用 | 仅工具消费者等待 |
 
 ## 业务接入
 
@@ -86,4 +85,6 @@ ctest --test-dir build/base --output-on-failure
 
 存储为同步短事务，单批最多 64 个键、1 MiB 数据。原生包在用户工作台数据目录的 `org.loom.platform.storage/records.sqlite` 中，按模块和插件标识划分命名空间。不同工作区内同一插件共享数据。替换中的候选不能提前访问在线目录和数据。业务代码应在候选提交后重新装配发布者。
 
-[服务回归](tests/services.cpp)包含停用与重挂、审批范围、协作取消和工具桥。重点检查 platform.optional 和 platform.observation 的运行代次及真实调用结果。[存储回归](tests/storage.cpp)检查事务回滚、命名空间和重启重开。
+[服务回归](tests/services.cpp)包含停用与重挂、审批范围与协作取消。重点检查 platform.optional 和 platform.observation 的运行代次及真实调用结果。[存储回归](tests/storage.cpp)检查事务回滚、命名空间和重启重开。
+
+业务夹具 [document.stats](tests/native/stats.cpp) 直接统计草稿词数。[document.export](tests/native/export.cpp) 由 Task 管理取消和原子提交。菜单与脚本调用同一端点，业务夹具不随服务发布。AI 适配及第三个调用方的验收由独立的 [Loom-AI-Capability-Bridge](https://github.com/03PIE-Eve/Loom-AI-Capability-Bridge) 维护。
