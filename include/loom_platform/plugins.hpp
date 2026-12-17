@@ -17,8 +17,8 @@ struct Plugin {
     pr::Runtime runtime() && { return pr::Runtime(std::move(activate), std::move(dependencies), std::move(outputs)); }
 };
 
-using Decision = std::function<void(bool)>;
-using Review = std::function<void(const pr::Context&, const pr::Context&, const Proposal&, Decision)>;
+using ConsentReply = std::function<void(bool)>;
+using Review = std::function<void(const pr::Context&, const pr::Context&, const Proposal&, ConsentReply)>;
 /** @brief 审阅器接收服务和请求方上下文，须在所属线程回报选择。仅当前代第一次答复有效。 */
 Plugin permissionPlugin(Review review);
 /** @brief 在激活时取得与 Kernel 相同的调度器。 */

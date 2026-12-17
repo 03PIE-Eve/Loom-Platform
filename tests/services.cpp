@@ -48,7 +48,7 @@ public:
 struct Environment {
     std::shared_ptr<pr::testing::FakeScheduler> scheduler = std::make_shared<pr::testing::FakeScheduler>();
     pr::Kernel kernel{scheduler};
-    Decision pendingReview;
+    ConsentReply pendingReview;
     std::shared_ptr<Document> doc = std::make_shared<Document>();
     std::optional<pr::Context> actor, stranger;
     pr::RealmMap routing;
@@ -91,7 +91,7 @@ struct Environment {
             return pr::completedTask();
         }));
         permission = add("permission", permissionPlugin([this](const pr::Context&, const pr::Context&,
-                                                               const Proposal&, Decision reply) {
+                                                               const Proposal&, ConsentReply reply) {
             pendingReview = std::move(reply);
         }).runtime());
         CHECK(publisher->snapshot().value().state ==

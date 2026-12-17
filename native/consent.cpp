@@ -33,7 +33,7 @@ QString display(const Scalar& value)
 }
 
 /** @brief 显示宿主查验的插件来源和本次作用范围，拒绝是默认选项。 */
-void review(const pr::Context& owner, const pr::Context& actor, const Proposal& request, Decision reply)
+void review(const pr::Context& owner, const pr::Context& actor, const Proposal& request, ConsentReply reply)
 {
     const auto source = identity(owner.consume<Lookup>(originKey).value(), actor);
     if (!source) return reply(false);
