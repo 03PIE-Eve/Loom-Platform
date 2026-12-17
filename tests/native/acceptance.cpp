@@ -9,6 +9,34 @@
 #include <QDir>
 #include <QTemporaryDir>
 #include <iostream>
+#include <windows.h>
+#include <dbghelp.h>
+#pragma comment(lib, "Dbghelp.lib")
+
+/** @brief 只报告验收子进程意外退出的本机调用位置，不写内存转储。 */
+static LONG WINAPI reportFailure(EXCEPTION_POINTERS* fault)
+{
+    const auto process = GetCurrentProcess();
+    std::cerr << "Unexpected native exception\n";
+    SymSetOptions(SYMOPT_LOAD_LINES | SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS);
+    SymInitialize(process, nullptr, TRUE);
+    void* frames[48]{fault->ExceptionRecord->ExceptionAddress};
+    const auto count = CaptureStackBackTrace(0, 47, frames + 1, nullptr);
+    for (int i = 0; i <= count; ++i) {
+        const auto pc = reinterpret_cast<DWORD64>(frames[i]);
+        SYMBOL_INFO_PACKAGE name{};
+        name.si.SizeOfStruct = sizeof(SYMBOL_INFO);
+        name.si.MaxNameLen = MAX_SYM_NAME;
+        IMAGEHLP_LINE64 line{};
+        line.SizeOfStruct = sizeof(line);
+        DWORD offset = 0;
+        if (SymFromAddr(process, pc, nullptr, &name.si)) std::cerr << name.si.Name;
+        else std::cerr << "frame " << i;
+        if (SymGetLineFromAddr64(process, pc, &offset, &line)) std::cerr << " at " << line.FileName << " " << line.LineNumber;
+        std::cerr << '\n';
+    }
+    return EXCEPTION_EXECUTE_HANDLER;
+}
 
 namespace plugin_runtime::workbench {
 namespace {
@@ -138,6 +166,7 @@ void exercise(Workbench& host)
 /** @brief 首进程完成导出和退役验证，第二进程只读核对同一工作区。 */
 void exerciseLiveUpdate(Workbench& host, bool reopened)
 {
+    SetUnhandledExceptionFilter(reportFailure);
     std::cerr << "Checking staged workspace\n";
     if (reopened) persistence(host.kernel->services());
     else exercise(host);
