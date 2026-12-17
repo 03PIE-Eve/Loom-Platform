@@ -42,7 +42,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           (cd loom && cmake --preset core-gcc-release && cmake --build --preset core-gcc-release --target plugin_runtime_core --parallel 3)
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DLOOM_BUILD_AI_BRIDGE=ON \
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_PREFIX_PATH="$PWD/prefix" -DLOOM_SDK_INCLUDE="$PWD/loom/sdk/include" \
             -DLOOM_CORE_ARCHIVE="$PWD/loom/build/core-gcc-release/src/core/libplugin_runtime_core.a"
           cmake --build build --parallel 3
