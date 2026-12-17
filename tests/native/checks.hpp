@@ -56,15 +56,17 @@ inline OperationId ask(const ServiceRef<Client>& client, const Fields& fields, b
 }
 
 /** @brief 关联同一操作的接单、真实进度、终态及最终文件。中途动作可撤下桌面或取消。 */
-inline void runExport(ServiceRegistry services, const ServiceRef<Client>& client, QFile& file,
-                      const Fields& fields, OperationId grant, JobState expected,
-                      const std::function<void()>& during = {})
+inline std::string runExport(ServiceRegistry services, const ServiceRef<Client>& client, QFile& file,
+                          const Fields& fields, OperationId grant, JobState expected,
+                          const std::function<void()>& during = {})
 {
     auto out = std::make_shared<Receipt>();
     auto pending = client.invoke([&](Client& entry) { return entry.submit(fields, grant, out); });
     const auto gate = services.find<Gate>(gateKey).value();
     until([&] { return out->operation.valid() || pending.isReady(); });
     const auto id = out->operation;
+    ContextIdentity subject{};
+    std::string contents;
     const bool cancel = expected == JobState::Cancelled;
     auto finish = [&] {
         gate.withService([](Gate& control) { std::exchange(control.finish, {})(); }).value();
@@ -72,6 +74,7 @@ inline void runExport(ServiceRegistry services, const ServiceRef<Client>& client
     try {
         VERIFY(id.valid() && !pending.isReady() && !file.exists());
         client.withService([&](Client& entry) {
+            subject = entry.subject;
             const auto job = entry.inspect(id);
             VERIFY(job.id == id && job.state == JobState::Running && job.percent == 50);
             if (cancel) VERIFY(entry.cancel(id) && entry.inspect(id).state == JobState::Cancelling);
@@ -92,17 +95,23 @@ inline void runExport(ServiceRegistry services, const ServiceRef<Client>& client
         VERIFY(result->error().code == ErrorCode::OperationCancelled && !file.exists() && out->result.empty());
     } else {
         VERIFY(out->result == fields && file.open(QIODevice::ReadOnly));
-        VERIFY(file.readAll() == "unsaved draft");
+        contents = file.readAll().toStdString();
+        VERIFY(contents == "unsaved draft");
         file.close();
     }
     const auto traces = services.find<Traces>(traceKey);
     if (traces.hasValue()) traces.value().withService([&](Traces& trace) {
         std::vector<Stage> stages;
-        for (const auto& record : trace.recent())
-            if (record.operation == id && record.capability == exportId) stages.push_back(record.stage);
+        for (const auto& record : trace.recent()) {
+            if (record.operation != id) continue;
+            VERIFY(record.actor.instance == subject.instance && record.actor.epoch == subject.epoch);
+            VERIFY(record.capability == exportId);
+            stages.push_back(record.stage);
+        }
         VERIFY(stages.size() == 2 && stages.front() == Stage::Started);
         VERIFY(stages.back() == (cancel ? Stage::Cancelled : Stage::Completed));
     }).value();
+    return contents;
 }
 
 /** @brief 拒绝、重放和旧代授权不能到达文件写入。 */

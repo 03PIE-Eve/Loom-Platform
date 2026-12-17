@@ -37,7 +37,8 @@ const auto& key = scriptKey;
 module::QtServices services()
 {
     module::QtServices contract{{ServiceRequirement::of<Capabilities>(capabilityKey),
-                                 ServiceRequirement::of<Consent>(consentKey), ServiceRequirement::of<Tasks>(taskKey)},
+                                 ServiceRequirement::of<Consent>(consentKey), ServiceRequirement::of<Tasks>(taskKey),
+                                 ServiceRequirement::of<Storage>(storageKey)},
                                 {ServiceOutput::of<Client>(key)}};
 #ifdef LOOM_MENU
     contract.dependencies.push_back(ServiceRequirement::of<ui::CommandService>(commands));
@@ -52,6 +53,18 @@ Task<void> activate(Context actor)
     auto consent = actor.consume<Consent>(consentKey).value();
     auto tasks = actor.consume<Tasks>(taskKey).value();
     auto client = std::make_shared<Client>();
+    client->subject = actor.identity().value();
+    const auto store = actor.consume<Storage>(storageKey).value();
+    client->read = [=](const std::string& name) {
+        std::optional<Value> row;
+        store.withService([&](Storage& db) { row = db.read(actor, name).value(); }).value();
+        return row;
+    };
+    client->commit = [=](const std::vector<Mutation>& changes) {
+        std::optional<Result<void>> result;
+        store.withService([&](Storage& db) { result.emplace(db.commit(actor, changes)); }).value();
+        return result.value();
+    };
     client->request = [=](Fields input, std::shared_ptr<OperationId> grant) {
         std::optional<Proposal> preview;
         api.withService([&](Capabilities& caps) { preview = caps.prepare(actor, exportId, input).value(); }).value();

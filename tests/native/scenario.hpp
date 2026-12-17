@@ -16,6 +16,9 @@ struct Gate {
 
 /** @brief 两个独立入口均以自己的身份申请和使用授权。 */
 struct Client {
+    ContextIdentity subject;
+    std::function<std::optional<Value>(const std::string&)> read;
+    std::function<Result<void>(const std::vector<Mutation>&)> commit;
     std::function<Task<void>(Fields, std::shared_ptr<OperationId>)> request;
     std::function<bool(OperationId)> withdraw;
     std::function<Task<void>(Fields, OperationId, std::shared_ptr<Receipt>)> submit;
