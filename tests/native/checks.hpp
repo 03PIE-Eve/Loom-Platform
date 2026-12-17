@@ -3,11 +3,12 @@
  */
 #pragma once
 #include "scenario.hpp"
-#include <QAbstractButton>
 #include <QApplication>
 #include <QElapsedTimer>
 #include <QFile>
-#include <QMessageBox>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QTest>
 #include <stdexcept>
@@ -42,14 +43,16 @@ inline OperationId ask(const ServiceRef<Client>& client, const Fields& fields, b
 {
     auto grant = std::make_shared<OperationId>();
     auto pending = client.invoke([&](Client& entry) { return entry.request(fields, grant); });
-    QMessageBox* dialog = nullptr;
-    until([&] {
-        dialog = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
-        return dialog || pending.isReady();
-    });
-    VERIFY(dialog && !grant->valid() && dialog->defaultButton() == dialog->button(QMessageBox::No));
-    VERIFY(dialog->text().contains(exportId) && dialog->text().contains("file.write"));
-    dialog->button(allow ? QMessageBox::Yes : QMessageBox::No)->click();
+    until([&] { return QApplication::activeModalWidget() || pending.isReady(); });
+    auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+    VERIFY(dialog && !grant->valid());
+    auto* buttons = dialog->findChild<QDialogButtonBox*>();
+    auto* details = dialog->findChild<QPlainTextEdit*>();
+    VERIFY(buttons && buttons->button(QDialogButtonBox::Cancel)->isDefault() && details && details->isReadOnly());
+    const auto text = details->toPlainText();
+    VERIFY(text.contains(exportId) && text.contains("file.write"));
+    VERIFY(text.contains(QString::fromStdString(std::get<std::string>(fields.at("path")))));
+    buttons->button(allow ? QDialogButtonBox::Yes : QDialogButtonBox::Cancel)->click();
     settle(pending, allow);
     VERIFY(grant->valid() == allow);
     return *grant;

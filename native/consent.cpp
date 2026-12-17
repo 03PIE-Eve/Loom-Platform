@@ -4,7 +4,11 @@
 #include "origin.hpp"
 #include <QJsonArray>
 #include <QJsonDocument>
-#include <QMessageBox>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QPlainTextEdit>
+#include <QPushButton>
+#include <QVBoxLayout>
 #include <QTimer>
 
 namespace loom::platform {
@@ -36,16 +40,24 @@ void review(const pr::Context& owner, const pr::Context& actor, const Proposal& 
     const auto& d = request.capability.descriptor;
     const auto effect = d.effect == EffectKind::Read ? "Read" : d.effect == EffectKind::Write ? "Write" : "External";
     QStringList lines{QString::fromStdString(*source),
+        QStringLiteral("Instance %1   Epoch %2").arg(request.actor.instance.value()).arg(request.actor.epoch),
         QStringLiteral("%1   %2   %3.%4.%5").arg(effect, QString::fromStdString(d.id))
             .arg(d.version[0]).arg(d.version[1]).arg(d.version[2]), quoted(d.description)};
     for (const auto& permission : d.permissions) lines << "Permission  " + QString::fromStdString(permission);
     for (const auto& field : request.input) lines << QString::fromStdString(field.first) + " = " + display(field.second);
 
-    auto dialog = std::make_unique<QMessageBox>(QMessageBox::Question, "Allow this action once?", lines.join('\n'),
-                                                QMessageBox::Yes | QMessageBox::No);
-    dialog->setTextFormat(Qt::PlainText);
-    dialog->setDefaultButton(QMessageBox::No);
-    dialog->setEscapeButton(QMessageBox::No);
+    auto dialog = std::make_unique<QDialog>();
+    dialog->setWindowTitle(QStringLiteral("Allow this action once?"));
+    auto* layout = new QVBoxLayout(dialog.get());
+    auto* details = new QPlainTextEdit(lines.join('\n'), dialog.get());
+    details->setReadOnly(true);
+    layout->addWidget(details);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Yes | QDialogButtonBox::Cancel, dialog.get());
+    buttons->button(QDialogButtonBox::Yes)->setAutoDefault(false);
+    buttons->button(QDialogButtonBox::Cancel)->setDefault(true);
+    layout->addWidget(buttons);
+    QObject::connect(buttons, &QDialogButtonBox::accepted, dialog.get(), &QDialog::accept);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, dialog.get(), &QDialog::reject);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->setAttribute(Qt::WA_QuitOnClose, false);
     // 宿主要等在途调用排空后才执行清理回调。确认期间直接观察两端的业务门禁，避免相互等待。
@@ -55,7 +67,7 @@ void review(const pr::Context& owner, const pr::Context& actor, const Proposal& 
     });
     watch->start(100);
     auto accepted = std::make_shared<bool>(false);
-    QObject::connect(dialog.get(), &QMessageBox::finished, [accepted](int choice) { *accepted = choice == QMessageBox::Yes; });
+    QObject::connect(dialog.get(), &QDialog::accepted, [accepted] { *accepted = true; });
     QObject::connect(dialog.get(), &QObject::destroyed, [accepted, reply = std::move(reply)] { reply(*accepted); });
     dialog.release()->open();
 }

@@ -9,39 +9,27 @@
 #include <QDir>
 #include <QTemporaryDir>
 #include <iostream>
-#include <windows.h>
-#include <dbghelp.h>
-#pragma comment(lib, "Dbghelp.lib")
-
-/** @brief 只报告验收子进程意外退出的本机调用位置，不写内存转储。 */
-static LONG WINAPI reportFailure(EXCEPTION_POINTERS* fault)
-{
-    const auto process = GetCurrentProcess();
-    std::cerr << "Unexpected native exception\n";
-    SymSetOptions(SYMOPT_LOAD_LINES | SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS);
-    SymInitialize(process, nullptr, TRUE);
-    void* frames[48]{fault->ExceptionRecord->ExceptionAddress};
-    const auto count = CaptureStackBackTrace(0, 47, frames + 1, nullptr);
-    for (int i = 0; i <= count; ++i) {
-        const auto pc = reinterpret_cast<DWORD64>(frames[i]);
-        SYMBOL_INFO_PACKAGE name{};
-        name.si.SizeOfStruct = sizeof(SYMBOL_INFO);
-        name.si.MaxNameLen = MAX_SYM_NAME;
-        IMAGEHLP_LINE64 line{};
-        line.SizeOfStruct = sizeof(line);
-        DWORD offset = 0;
-        if (SymFromAddr(process, pc, nullptr, &name.si)) std::cerr << name.si.Name;
-        else std::cerr << "frame " << i;
-        if (SymGetLineFromAddr64(process, pc, &offset, &line)) std::cerr << " at " << line.FileName << " " << line.LineNumber;
-        std::cerr << '\n';
-    }
-    return EXCEPTION_EXECUTE_HANDLER;
-}
 
 namespace plugin_runtime::workbench {
 namespace {
 using namespace sample;
 constexpr auto editorId = "org.loom.test.document";
+
+/** @brief 宿主操作完成后，等待独立发布子实例和两个入口都对外可用。 */
+void awaitExport(ServiceRegistry services)
+{
+    until([&] {
+        auto directory = services.find<Capabilities>(capabilityKey);
+        if (!directory.hasValue() || !services.find<Client>(menuKey).hasValue() ||
+            !services.find<Client>(scriptKey).hasValue()) return false;
+        bool ready = false;
+        directory.value().withService([&](Capabilities& caps) {
+            const auto list = caps.list();
+            ready = list.size() == 1 && list.front().descriptor.id == exportId;
+        }).value();
+        return ready;
+    });
+}
 
 /** @brief 自动化插件保存真实导出内容。重挂与冷启动只读，菜单插件不能读取同名记录。 */
 void persistence(ServiceRegistry services, std::optional<std::string> bytes = {})
@@ -86,13 +74,10 @@ void exercise(Workbench& host)
     for (const auto name : {"permission", "capability", "task", "storage", "observability"})
         install("loom_platform_" + QString::fromLatin1(name));
     for (const auto name : {"sample_export", "sample_menu", "sample_script"}) install(name);
+    awaitExport(services);
     auto script = services.find<Client>(scriptKey).value();
     auto menu = services.find<Client>(menuKey).value();
     const auto control = services.find<Capabilities>(capabilityKey).value();
-    control.withService([](Capabilities& caps) {
-        auto list = caps.list();
-        VERIFY(list.size() == 1 && list.front().descriptor.id == exportId);
-    }).value();
 
     QTemporaryDir folder;
     VERIFY(folder.isValid());
@@ -123,6 +108,7 @@ void exercise(Workbench& host)
     VERIFY(!previous.withService([](Endpoint&) {}).hasValue());
     control.withService([](Capabilities& caps) { VERIFY(caps.list().empty()); }).value();
     toggle("sample_export", true);
+    awaitExport(services);
     denied(script, fields, prior, file);
     const auto stale = ask(script, fields);
     for (const auto name : {"observability", "storage", "task", "capability", "permission"})
@@ -132,6 +118,7 @@ void exercise(Workbench& host)
     document.withService([](Document& doc) { VERIFY(doc.draft == "unsaved draft"); doc.draft += " edited"; }).value();
     for (const auto name : {"permission", "capability", "task", "storage"})
         toggle("loom_platform_" + QString::fromLatin1(name), true);
+    awaitExport(services);
     script = services.find<Client>(scriptKey).value();
     denied(script, fields, stale, file);
     persistence(services);
@@ -145,7 +132,7 @@ void exercise(Workbench& host)
         auto prompt = services.find<Client>(menuKey).value().invoke([&](Client& entry) {
             return entry.request(fields, unused);
         });
-        until([] { return qobject_cast<QMessageBox*>(QApplication::activeModalWidget()); });
+        until([] { return qobject_cast<QDialog*>(QApplication::activeModalWidget()); });
         settle(host.stopDesktop());
         settle(prompt, false);
         VERIFY(!unused->valid() && !QApplication::activeModalWidget());
@@ -156,7 +143,8 @@ void exercise(Workbench& host)
     settle(host.resumeDesktop([] {}));
     settle(host.resumeWorkspaceExtensions());
     toggle("loom_platform_observability", true);
-    VERIFY(services.find<Traces>(traceKey).hasValue() && services.find<Client>(menuKey).hasValue());
+    awaitExport(services);
+    VERIFY(services.find<Traces>(traceKey).hasValue());
     const auto after = host.lifecycle()->inspect(editorId).value().instances.at(0);
     VERIFY(original.instance == after.instance && original.epoch == after.epoch);
     document.withService([](Document& doc) { VERIFY(doc.draft == "changed during export"); }).value();
@@ -166,9 +154,10 @@ void exercise(Workbench& host)
 /** @brief 首进程完成导出和退役验证，第二进程只读核对同一工作区。 */
 void exerciseLiveUpdate(Workbench& host, bool reopened)
 {
-    SetUnhandledExceptionFilter(reportFailure);
     std::cerr << "Checking staged workspace\n";
-    if (reopened) persistence(host.kernel->services());
-    else exercise(host);
+    if (!reopened) return exercise(host);
+    auto services = host.kernel->services();
+    awaitExport(services);
+    persistence(services);
 }
 } // namespace plugin_runtime::workbench
