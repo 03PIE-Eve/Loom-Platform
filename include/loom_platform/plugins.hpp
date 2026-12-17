@@ -1,28 +1,38 @@
 /** @file plugins.hpp
- * @brief 供可信装配方注册的 Runtime 工厂。业务插件只依赖服务契约。
+ * @brief 可信装配方提供平台依赖。业务插件只使用公开契约。
  */
 #pragma once
 #include <loom_platform/contracts.hpp>
 #include <filesystem>
+#include <utility>
 
 namespace loom::platform {
-/** @brief 私有审批端口。每个权限插件只允许一个活动实例，不向服务目录发布审批端口。 */
-struct PermissionPlugin {
-    pr::Runtime runtime;
-    std::function<pr::Result<pr::OperationId>(const Proposal&)> approve;
-    std::function<bool(pr::OperationId)> revoke;
+/** @brief 声明和激活共用一个定义。原生工厂在协商阶段只读取声明。 */
+struct Plugin {
+    pr::Runtime::Activate activate;
+    std::vector<pr::ServiceRequirement> dependencies;
+    std::vector<pr::ServiceOutput> outputs;
+
+    /** @brief 在便携宿主中装配同一份定义。 */
+    pr::Runtime runtime() && { return pr::Runtime(std::move(activate), std::move(dependencies), std::move(outputs)); }
 };
 
-/** @brief 权限服务重装后原有授权失效。 */
-PermissionPlugin permissionPlugin();
-/** @brief 装配能力路由，使用与 Kernel 相同的调度器完成异步交接。 */
-pr::Runtime capabilityPlugin(std::shared_ptr<pr::IScheduler> scheduler);
-/** @brief 创建独立发布实例，显式消费业务服务与目录，保护普通业务的生命周期。 */
-pr::Runtime publicationPlugin(pr::ServiceKey endpoint, CapabilityDescriptor descriptor);
+using ConsentReply = std::function<void(bool)>;
+using Review = std::function<void(const pr::Context&, const pr::Context&, const Proposal&, ConsentReply)>;
+/** @brief 审阅器接收服务和请求方上下文，须在所属线程回报选择。仅当前代第一次答复有效。 */
+Plugin permissionPlugin(Review review);
+/** @brief 在激活时取得与 Kernel 相同的调度器。 */
+Plugin capabilityPlugin(std::function<std::shared_ptr<pr::IScheduler>(const pr::Context&)> scheduler);
 /** @brief 创建异步任务记录服务。 */
-pr::Runtime taskPlugin();
+Plugin taskPlugin();
 /** @brief 创建有界观测服务。 */
-pr::Runtime tracePlugin();
-/** @brief 宿主传入专用数据库和稳定命名空间。更换运行定义后需要重新配置绑定。 */
-pr::Runtime storagePlugin(std::filesystem::path database, std::map<pr::RuntimeId, std::string> namespaces);
+Plugin tracePlugin();
+
+/** @brief 仅在存储实例激活时确定数据库和可信来源解析器。 */
+struct StorageOptions {
+    std::filesystem::path database;
+    std::function<std::optional<std::string>(const pr::Context&)> scope;
+};
+/** @brief 每次访问按真实上下文重新解析命名空间。 */
+Plugin storagePlugin(std::function<StorageOptions(const pr::Context&)> configure);
 } // namespace loom::platform

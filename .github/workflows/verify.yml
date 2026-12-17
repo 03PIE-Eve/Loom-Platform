@@ -6,6 +6,9 @@ on:
     branches: [main]
 permissions:
   contents: read
+env:
+  LOOM_REVISION: 3733e58eb8f54f00928b41dfbe6bfd4624364f99dc4dba4dbd3a584554e7bd59
+  CONTRACTS_REVISION: 0b7c8bc4e8e4e77293b185f7a85390717d5d5b01
 jobs:
   services:
     strategy:
@@ -20,7 +23,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: 03PIE-Eve/Loom-Platform-Contracts
-          ref: 0187401b45575a66594c6770929045e955ae10d0
+          ref: ${{ env.CONTRACTS_REVISION }}
           path: contracts
           persist-credentials: false
       - name: Install contracts
@@ -31,7 +34,7 @@ jobs:
         if: runner.os == 'Linux'
         with:
           repository: 03PIE-Eve/Loom
-          ref: 8e2e420df725cbbb8ae43da6a49c668fa62fa7156bce9a2ccc21bd10711debc1
+          ref: ${{ env.LOOM_REVISION }}
           path: loom
           persist-credentials: false
       - name: Test all services and the optional adapter
@@ -63,3 +66,66 @@ jobs:
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_PREFIX_PATH=$PWD/prefix;$sdk" -DLOOM_BUILD_STORAGE=OFF
           cmake --build build --parallel 3
           ctest --test-dir build --no-tests=error --output-on-failure
+
+  native:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: 03PIE-Eve/Loom
+          ref: ${{ env.LOOM_REVISION }}
+          path: peers/Loom
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: 03PIE-Eve/Loom-Platform-Contracts
+          ref: ${{ env.CONTRACTS_REVISION }}
+          path: peers/Loom-Platform-Contracts
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: 03PIE-Eve/Loom-Runtime-Logs
+          ref: 61865ebb6970ee8efb880ab34e81863f0aa991ef
+          path: peers/Loom-Runtime-Logs
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: 03PIE-Eve/Loom-Workspace-Extensions
+          ref: 3ca68d6cf517a57b84af324afae74199abc545a2
+          path: peers/Loom-Workspace-Extensions
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: 03PIE-Eve/Loom-Desktop-Ela
+          ref: eac47263235c410ed471f1d348d30fdf2edfecbb
+          path: peers/Loom-Desktop-Ela
+          persist-credentials: false
+      - name: Set up the matching Qt and MSVC toolchain
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -m pip install --disable-pip-version-check aqtinstall==3.3.0
+          python -m aqt install-qt windows desktop 5.15.2 win64_msvc2019_64 --outputdir "$env:RUNNER_TEMP/qt"
+          "PLUGIN_RUNTIME_QT5152_ROOT=$env:RUNNER_TEMP/qt/5.15.2/msvc2019_64" >> $env:GITHUB_ENV
+          ./peers/Loom/tools/install-release-msvc.ps1 -Destination "$env:RUNNER_TEMP/WorkbenchBuildTools"
+      - name: Build native packages and verify document export across a cold restart
+        shell: pwsh
+        run: |
+          $vs = Join-Path $env:RUNNER_TEMP 'WorkbenchBuildTools'
+          Import-Module "$vs/Common7/Tools/Microsoft.VisualStudio.DevShell.dll"
+          Enter-VsDevShell -VsInstallPath $vs -Arch amd64 -HostArch amd64 -SkipAutomaticLocation -DevCmdArguments '-vcvars_ver=14.44.35207'
+          ./tests/native/verify.ps1 -Sources ./peers -Work "$env:RUNNER_TEMP/p1"
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
+        with:
+          name: platform-services-windows-x64
+          path: ${{ runner.temp }}/p1/platform/native/loom_platform_*.pluginpkg
+          if-no-files-found: error
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
+        if: always()
+        with:
+          name: native-test-results
+          path: ${{ runner.temp }}/p1/*.xml

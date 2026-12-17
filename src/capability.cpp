@@ -1,5 +1,5 @@
 /** @file capability.cpp
- * @brief 使用独立发布实例连接已有业务服务与目录，按一次性授权路由异步调用。
+ * @brief 依据发布实例的服务引用和一次性授权路由异步调用。
  */
 #include "loom_platform/plugins.hpp"
 #include "internal.hpp"
@@ -167,9 +167,10 @@ private:
 };
 } // namespace
 
-pr::Runtime capabilityPlugin(std::shared_ptr<pr::IScheduler> scheduler)
+Plugin capabilityPlugin(std::function<std::shared_ptr<pr::IScheduler>(const pr::Context&)> resolve)
 {
-    return pr::Runtime([scheduler](pr::Context ctx) {
+    return {[resolve = std::move(resolve)](pr::Context ctx) {
+        const auto scheduler = resolve(ctx);
         if (!scheduler || !ctx.usesScheduler(scheduler))
             return pr::failedTask(detail::error("platform.scheduler", "scheduler mismatch"));
         auto p = ctx.consume<Permission>(permissionKey);
@@ -177,24 +178,6 @@ pr::Runtime capabilityPlugin(std::shared_ptr<pr::IScheduler> scheduler)
         auto service = std::make_shared<Directory>(scheduler, p.value());
         auto provided = ctx.provide<Capabilities>(capabilityKey, std::move(service));
         return provided.hasValue() ? pr::completedTask() : pr::failedTask(provided.error());
-    }, {pr::ServiceRequirement::of<Permission>(permissionKey)}, {pr::ServiceOutput::of<Capabilities>(capabilityKey)});
-}
-
-pr::Runtime publicationPlugin(pr::ServiceKey endpoint, CapabilityDescriptor descriptor)
-{
-    std::vector<pr::ServiceRequirement> inputs{pr::ServiceRequirement::of<Endpoint>(endpoint),
-                                               pr::ServiceRequirement::of<Capabilities>(capabilityKey)};
-    if (descriptor.execution == Execution::Tracked)
-        inputs.push_back(pr::ServiceRequirement::of<Tasks>(taskKey));
-    return pr::Runtime([endpoint, descriptor = std::move(descriptor)](pr::Context ctx) {
-        auto service = ctx.consume<Endpoint>(endpoint);
-        if (!service.hasValue()) return pr::failedTask(service.error());
-        auto directory = ctx.consume<Capabilities>(capabilityKey);
-        if (!directory.hasValue()) return pr::failedTask(directory.error());
-        auto result = detail::query(directory.value(), [&](Capabilities& caps) {
-            return caps.publish(ctx, descriptor, service.value());
-        });
-        return result.hasValue() ? pr::completedTask() : pr::failedTask(result.error());
-    }, std::move(inputs));
+    }, {pr::ServiceRequirement::of<Permission>(permissionKey)}, {pr::ServiceOutput::of<Capabilities>(capabilityKey)}};
 }
 } // namespace loom::platform

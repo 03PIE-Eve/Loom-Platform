@@ -97,11 +97,11 @@ private:
 };
 } // namespace
 
-pr::Runtime taskPlugin()
+Plugin taskPlugin()
 {
-    return pr::Runtime([](pr::Context context) {
+    return {[](pr::Context context) {
         const auto result = context.provide<Tasks>(taskKey, std::make_shared<TaskBook>());
         return result.hasValue() ? pr::completedTask() : pr::failedTask(result.error());
-    }, {}, {pr::ServiceOutput::of<Tasks>(taskKey)});
+    }, {}, {pr::ServiceOutput::of<Tasks>(taskKey)}};
 }
 } // namespace loom::platform

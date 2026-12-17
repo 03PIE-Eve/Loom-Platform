@@ -13,7 +13,6 @@ using Connection = std::unique_ptr<sqlite3, decltype(&sqlite3_close_v2)>;
 using Statement = std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)>;
 using Read = pr::Result<std::optional<Value>>;
 using Write = pr::Result<void>;
-using Owners = std::map<pr::RuntimeId, std::string>;
 
 /** @brief 统一存储错误，向调用者隐藏本机文件路径。 */
 pr::ErrorInfo ioError()
@@ -42,7 +41,7 @@ bool validKey(const std::string& key)
 class Store final : public Storage {
 public:
     /** @brief 只接受已经成功迁入专用表结构的连接。 */
-    Store(Connection connection, Owners owners) : db_(std::move(connection)), owners_(std::move(owners)) {}
+    Store(Connection connection, StorageOptions options) : db_(std::move(connection)), options_(std::move(options)) {}
 
     /** @brief 按调用者的真实运行定义限定读取范围。 */
     Read read(const pr::Context& owner, const std::string& key) const override
@@ -105,37 +104,34 @@ public:
 
 private:
     /** @brief 路径与命名空间都由可信装配端注入，不接受请求参数覆盖。 */
-    const std::string* scope(const pr::Context& actor) const
+    std::optional<std::string> scope(const pr::Context& actor) const
     {
-        auto source = actor.source();
-        if (!source.hasValue() || source.value().replacement) return nullptr;
-        auto found = owners_.find(source.value().runtime);
-        return found == owners_.end() ? nullptr : &found->second;
+        if (!detail::actor(actor).hasValue()) return {};
+        auto name = options_.scope(actor);
+        if (!name || name->empty() || name->find('\0') != std::string::npos) return {};
+        return name;
     }
     Connection db_;
-    Owners owners_;
+    StorageOptions options_;
 };
 } // namespace
 
-pr::Runtime storagePlugin(std::filesystem::path database, Owners namespaces)
+Plugin storagePlugin(std::function<StorageOptions(const pr::Context&)> configure)
 {
-    return pr::Runtime([database = std::move(database), namespaces = std::move(namespaces)](pr::Context ctx) {
-        if (!database.is_absolute()) return pr::failedTask(detail::error("storage.path", "absolute path required"));
-        std::set<std::string> unique;
-        for (const auto& entry : namespaces) {
-            if (!entry.first.valid() || !validKey(entry.second) || !unique.insert(entry.second).second)
-                return pr::failedTask(detail::error("storage.owners", "invalid or shared namespace"));
-        }
+    return {[configure = std::move(configure)](pr::Context ctx) {
+        auto options = configure(ctx);
+        if (!options.database.is_absolute() || !options.scope)
+            return pr::failedTask(detail::error("storage.config", "absolute path and scope required"));
         sqlite3* raw = nullptr;
-        const int code = sqlite3_open_v2(database.u8string().c_str(), &raw,
+        const int code = sqlite3_open_v2(options.database.u8string().c_str(), &raw,
                                          SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nullptr);
         Connection db(raw, sqlite3_close_v2);
         if (code != SQLITE_OK || sqlite3_exec(raw,
             "CREATE TABLE IF NOT EXISTS entries(ns TEXT NOT NULL, name TEXT NOT NULL, "
             "rev INTEGER NOT NULL CHECK(rev>0), payload BLOB NOT NULL, PRIMARY KEY(ns,name)) WITHOUT ROWID",
             nullptr, nullptr, nullptr) != SQLITE_OK) return pr::failedTask(ioError());
-        auto result = ctx.provide<Storage>(storageKey, std::make_shared<Store>(std::move(db), namespaces));
+        auto result = ctx.provide<Storage>(storageKey, std::make_shared<Store>(std::move(db), std::move(options)));
         return result.hasValue() ? pr::completedTask() : pr::failedTask(result.error());
-    }, {}, {pr::ServiceOutput::of<Storage>(storageKey)});
+    }, {}, {pr::ServiceOutput::of<Storage>(storageKey)}};
 }
 } // namespace loom::platform
