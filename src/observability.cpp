@@ -26,9 +26,9 @@ private:
 };
 } // namespace
 
-pr::Runtime tracePlugin()
+Plugin tracePlugin()
 {
-    return pr::Runtime([](pr::Context context) {
+    return {[](pr::Context context) {
         auto buffer = std::make_shared<Buffer>();
         auto result = context.provide<Traces>(traceKey, buffer);
         if (!result.hasValue()) return pr::failedTask(result.error());
@@ -43,6 +43,6 @@ pr::Runtime tracePlugin()
             return subscribed.hasValue() ? pr::completedTask() : pr::failedTask(subscribed.error());
         }, {pr::ServiceRequirement::of<Capabilities>(capabilityKey)}));
         return child.hasValue() ? pr::completedTask() : pr::failedTask(child.error());
-    }, {}, {pr::ServiceOutput::of<Traces>(traceKey)});
+    }, {}, {pr::ServiceOutput::of<Traces>(traceKey)}};
 }
 } // namespace loom::platform

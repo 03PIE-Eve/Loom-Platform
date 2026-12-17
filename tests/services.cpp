@@ -2,6 +2,7 @@
  * @brief 在真实 Kernel 中验证服务发现、审批、受管异步调用和选择性装配。
  */
 #include "loom_platform/plugins.hpp"
+#include "loom_platform/publication.hpp"
 #ifdef LOOM_HAS_AI_BRIDGE
 #include "loom_platform/ai_bridge.hpp"
 #endif
@@ -47,7 +48,7 @@ public:
 struct Environment {
     std::shared_ptr<pr::testing::FakeScheduler> scheduler = std::make_shared<pr::testing::FakeScheduler>();
     pr::Kernel kernel{scheduler};
-    PermissionPlugin permissions = permissionPlugin();
+    Decision pendingReview;
     std::shared_ptr<Document> doc = std::make_shared<Document>();
     std::optional<pr::Context> actor, stranger;
     pr::RealmMap routing;
@@ -76,10 +77,10 @@ struct Environment {
         CHECK(business->snapshot().value().state == pr::InstanceState::Active);
         CHECK(publisher->snapshot().value().state == pr::InstanceState::Pending);
         if (extras) {
-            observer = add("trace", tracePlugin());
-            add("tasks", taskPlugin());
+            observer = add("trace", tracePlugin().runtime());
+            add("tasks", taskPlugin().runtime());
         }
-        add("registry", capabilityPlugin(scheduler));
+        add("registry", capabilityPlugin([this](const pr::Context&) { return scheduler; }).runtime());
         caller = add("caller", pr::Runtime([this](pr::Context ctx){
             actor = ctx;
             directory = ctx.consume<Capabilities>(capabilityKey).value();
@@ -89,7 +90,10 @@ struct Environment {
             stranger = ctx;
             return pr::completedTask();
         }));
-        permission = add("permission", permissions.runtime);
+        permission = add("permission", permissionPlugin([this](const pr::Context&, const pr::Context&,
+                                                               const Proposal&, Decision reply) {
+            pendingReview = std::move(reply);
+        }).runtime());
         CHECK(publisher->snapshot().value().state ==
               (extras ? pr::InstanceState::Active : pr::InstanceState::Pending));
         CHECK(directory && actor && stranger);
@@ -107,8 +111,19 @@ struct Environment {
         }).value();
         return submitted.value();
     }
-    /** @brief 授权动作由组合方独立完成。 */
-    pr::OperationId approve() { return permissions.approve(review()).value(); }
+    /** @brief 审批方与请求方分别控制答复和请求。 */
+    pr::OperationId approve(std::optional<Proposal> proposal = {}, std::optional<pr::Context> source = {})
+    {
+        auto grant = std::make_shared<pr::OperationId>();
+        auto task = kernel.services().find<Consent>(consentKey).value().invoke([&](Consent& c) {
+            return c.request(source.value_or(*actor), proposal ? *proposal : review(), grant);
+        });
+        CHECK(!task.isReady() && pendingReview && !grant->valid());
+        std::exchange(pendingReview, {})(true);
+        pump();
+        CHECK(task.tryResult()->hasValue() && grant->valid());
+        return *grant;
+    }
 
     /** @brief 通过真实 Core 异步引用提交动作。 */
     pr::Task<void> call(pr::OperationId id, std::shared_ptr<Receipt> out,
@@ -159,13 +174,28 @@ void authorization(Environment& env)
         CHECK(task.isReady() && !task.tryResult()->hasValue() && receipt->result.empty());
     };
     deny({});
+    auto request = env.review();
+    auto consent = env.kernel.services().find<Consent>(consentKey).value();
+    auto rejected = std::make_shared<pr::OperationId>();
+    auto prompt = [&](const pr::Context& actor) {
+        return consent.invoke([&](Consent& c) { return c.request(actor, request, rejected); });
+    };
+    auto foreign = prompt(*env.stranger);
+    env.pump();
+    CHECK(!foreign.tryResult()->hasValue() && !env.pendingReview);
+    auto declined = prompt(*env.actor);
+    auto reply = std::exchange(env.pendingReview, {});
+    reply(false);
+    reply(true);
+    env.pump();
+    CHECK(!declined.tryResult()->hasValue() && !rejected->valid());
     auto grant = env.approve();
     deny(grant, {{"id", "other"}});
     deny(grant, {{"id", "doc-1"}, {"preview", "false"}});
     deny(grant, {{"id", "doc-1"}, {"preview", false}});
     auto changed = env.review();
     changed.capability.descriptor.execution = Execution::Direct;
-    deny(env.permissions.approve(changed).value());
+    deny(env.approve(changed));
     deny(grant, {{"id", "doc-1"}, {"hidden", "yes"}});
     deny(grant, input, env.stranger);
     CHECK(env.doc->reads == 0);
@@ -177,21 +207,28 @@ void authorization(Environment& env)
 
     // 整数和双精度数都能满足 Number 声明，但改动原始类型必须重新审批。
     const Fields typed{{"id", "doc-1"}, {"page", 2}, {"scale", 1.0}, {"preview", true}};
-    const auto exact = env.permissions.approve(env.review(descriptor.id, typed)).value();
+    const auto exact = env.approve(env.review(descriptor.id, typed));
     auto different = typed;
     different["scale"] = 1;
     deny(exact, different);
     CHECK(env.call(exact, std::make_shared<Receipt>(), typed).tryResult()->hasValue());
     CHECK(env.doc->received == typed);
     const auto revoke = env.approve();
-    CHECK(env.permissions.revoke(revoke));
+    env.kernel.services().find<Consent>(consentKey).value().withService([&](Consent& consent) {
+        CHECK(!consent.withdraw(*env.stranger, revoke));
+        CHECK(consent.withdraw(*env.actor, revoke) && !consent.withdraw(*env.actor, revoke));
+    }).value();
     deny(revoke);
     const auto prior = env.approve();
     auto trace = env.kernel.services().find<Traces>(traceKey).value();
     std::size_t count = 0;
     trace.withService([&](Traces& records) { count = records.recent().size(); }).value();
+    auto delayed = prompt(*env.actor);
     auto stopped = env.permission->stop();
     env.pump();
+    std::exchange(env.pendingReview, {})(true);
+    env.pump();
+    CHECK(!delayed.tryResult()->hasValue() && !rejected->valid());
     CHECK(stopped.tryResult()->value().quiescent);
     CHECK(!env.kernel.services().find<Capabilities>(capabilityKey).hasValue());
     CHECK(env.kernel.services().find<Traces>(traceKey).hasValue());
@@ -241,10 +278,10 @@ void optionalServices(Environment& env)
     auto preview = env.add("preview", publicationPlugin(documentKey, direct), env.routing);
     const auto initial = env.review(direct.id);
     const auto call = [&] {
-        return env.call(env.permissions.approve(initial).value(), std::make_shared<Receipt>(), input, {}, direct.id);
+        return env.call(env.approve(initial), std::make_shared<Receipt>(), input, {}, direct.id);
     };
     CHECK(call().tryResult()->hasValue() && !env.doc->current);
-    auto tasks = env.add("tasks", taskPlugin());
+    auto tasks = env.add("tasks", taskPlugin().runtime());
     CHECK(env.publisher->snapshot().value().state == pr::InstanceState::Active);
     const auto prior = env.approve();
     env.doc->delay.emplace();
@@ -293,7 +330,7 @@ void observation(Environment& env)
     env.doc->delay->resolve();
     env.pump();
     CHECK(pending.tryResult()->hasValue());
-    CHECK(env.call(env.permissions.approve(original).value(), std::make_shared<Receipt>()).tryResult()->hasValue());
+    CHECK(env.call(env.approve(original), std::make_shared<Receipt>()).tryResult()->hasValue());
     env.observer = env.kernel.remount(*env.observer).value();
     env.pump();
     const auto active = env.review();
@@ -389,7 +426,7 @@ void bridge(Environment& env)
     };
     auto answer = std::make_shared<Receipt>();
     CHECK(!invoke({}, std::make_shared<Receipt>()));
-    CHECK(invoke(env.permissions.approve(*pending).value(), answer) && answer->result == good);
+    CHECK(invoke(env.approve(*pending, model), answer) && answer->result == good);
     env.doc->delay.emplace();
     auto ordinary = std::make_shared<Receipt>();
     auto businessCall = env.call(env.approve(), ordinary);

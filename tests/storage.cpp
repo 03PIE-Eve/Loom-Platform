@@ -29,7 +29,14 @@ void run(const std::filesystem::path& path, bool initialize)
     auto a = mount("document", actorA);
     auto b = mount("ledger", actorB);
     mount("unregistered", other);
-    auto module = storagePlugin(path, {{a, "document.local"}, {b, "ledger.local"}});
+    auto module = storagePlugin([=](const pr::Context&) {
+        return StorageOptions{path, [=](const pr::Context& actor) -> std::optional<std::string> {
+            const auto runtime = actor.source().value().runtime;
+            if (runtime == a) return "document.local";
+            if (runtime == b) return "ledger.local";
+            return {};
+        }};
+    }).runtime();
     kernel.mount(kernel.registerRuntime("store", module).value()).value();
     scheduler->runUntilIdle().value();
     const auto store = actorA->consume<Storage>(storageKey).value();
