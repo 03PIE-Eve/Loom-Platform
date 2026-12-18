@@ -2,14 +2,14 @@
 
 五个 C++17 通用服务各自生成一个可安装的 Qt 原生包。装配方也可用同一份定义在 Kernel 内登记 Runtime。平台与测试均可在不下载任何 AI 仓库的条件下运行。见[设计记录](DESIGN.md)。
 
-## 安装 0.1.0 原生服务
+## 安装 0.2.0 原生服务
 
-使用 [Loom 2.1.0](https://github.com/03PIE-Eve/Loom/releases/tag/v2.1.0) Windows x64 工作台。2.0.0 缺少原生服务声明和工作区来源查询。
+使用 [Loom 2.2.0](https://github.com/03PIE-Eve/Loom/releases/tag/v2.2.0) Windows x64 工作台（契约 9）。Loom 2.1.0（契约 8）请继续使用 [0.1.0](https://github.com/03PIE-Eve/Loom-Platform/releases/tag/v0.1.0)。不同工作台契约的原生包不能混装。
 
-从[发行页](https://github.com/03PIE-Eve/Loom-Platform/releases/tag/v0.1.0)下载所需的 `.pluginpkg` 和 `SHA256SUMS`，也可以用 GitHub CLI 一次下载五个包。核对摘要后，在扩展管理器中逐个选择本地包。无需解压或安装开发契约。
+从[发行页](https://github.com/03PIE-Eve/Loom-Platform/releases/tag/v0.2.0)下载所需的 `.pluginpkg` 和 `SHA256SUMS`，也可以用 GitHub CLI 一次下载五个包。核对摘要后，在扩展管理器中逐个选择本地包。无需解压或安装开发契约。
 
 ```powershell
-gh release download v0.1.0 -R 03PIE-Eve/Loom-Platform -p '*.pluginpkg' -p SHA256SUMS
+gh release download v0.2.0 -R 03PIE-Eve/Loom-Platform -p '*.pluginpkg' -p SHA256SUMS
 Get-FileHash -Algorithm SHA256 .\*.pluginpkg
 ```
 
@@ -17,7 +17,7 @@ Get-FileHash -Algorithm SHA256 .\*.pluginpkg
 
 ## 从源码构建
 
-准备 [Workbench SDK 2.1.0](https://github.com/03PIE-Eve/Loom/releases/tag/sdk-v2.1.0) 和 [Platform Contracts 1.1.0](https://github.com/03PIE-Eve/Loom-Platform-Contracts/releases/tag/v1.1.0)。精确提交见[验证工作流](.github/workflows/verify.yml)。
+准备 [Workbench SDK 2.2.0](https://github.com/03PIE-Eve/Loom/releases/tag/sdk-v2.2.0) 和 [Platform Contracts 1.2.0](https://github.com/03PIE-Eve/Loom-Platform-Contracts/releases/tag/v1.2.0)。精确提交见[验证工作流](.github/workflows/verify.yml)。
 
 在匹配的 MSVC x64 PowerShell 中指定安装前缀和静态 SQLite 开发库。使用动态 CRT 编译 SQLite，避免存储包依赖额外 DLL。
 
@@ -34,13 +34,13 @@ cmake --build build/native --target platform_packages
 
 - 首次启动先编辑普通文档。独立桌面命令和自动化插件以各自身份调用同一导出能力。确认窗口由测试驱动点击，生产实现没有自动批准路径。
 - 检验拒绝、撤回、重放、取消、任务进度和阶段关联。撤下五个服务后仍能编辑同一代草稿。关闭追踪、管理器和桌面，已获批准的后台导出继续提交原快照。
-- 在存储重挂及第二次进程启动时只读核对稳定分区、修订和事务回滚。测试包与五个服务包分开保存。
+- 核对五个服务包的摘要和六个服务接口，确认停用后原引用失效。核对事务回滚和存储重挂时的分区与修订。第二次进程启动后，读回已保存的草稿并重新授权导出。测试包与五个服务包分开保存。
 
 ## 便携构建
 
-先按 [Loom-Platform-Contracts](https://github.com/03PIE-Eve/Loom-Platform-Contracts) 的说明安装 1.1.0 契约。只从安装目录获取 Loom::Contracts。使用 CMake 3.21 以上版本。默认存储目标需要 SQLite 3.24 以上开发库，可用 `-DLOOM_BUILD_STORAGE=OFF` 关闭。
+先按 [Loom-Platform-Contracts](https://github.com/03PIE-Eve/Loom-Platform-Contracts) 的说明安装 1.2.0 契约。只从安装目录获取 Loom::Contracts。使用 CMake 3.21 以上版本。默认存储目标需要 SQLite 3.24 以上开发库，可用 `-DLOOM_BUILD_STORAGE=OFF` 关闭。
 
-Windows 使用与 PluginRuntime SDK 0.5.0 匹配的 MSVC x64、动态 CRT 和单配置构建。将 SDK 的 bin 目录加入 PATH。PowerShell 示例使用已安装的两个前缀。
+Windows 使用与 PluginRuntime SDK 1.0.0 匹配的 MSVC x64、动态 CRT 和单配置构建。将 SDK 的 bin 目录加入 PATH。PowerShell 示例使用已安装的两个前缀。
 
 ```powershell
 cmake -S . -B build/base -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_PREFIX_PATH=$env:LOOM_CONTRACTS;$env:PLUGIN_RUNTIME_WORKBENCH_SDK"

@@ -53,6 +53,6 @@ foreach ($role in $defaults) {
         Copy-Item "build/msvc-release/bin/system/packages/$($role.archive)" $assets
     } finally { Pop-Location }
 }
-cmake "-DBUNDLE_INPUT=$assets" "-DBUNDLE_DESTINATION=$Work/host/bin" -DBUNDLE_WORKBENCH_CONTRACT=8 `
+cmake "-DBUNDLE_INPUT=$assets" "-DBUNDLE_DESTINATION=$Work/host/bin" -DBUNDLE_WORKBENCH_CONTRACT=9 `
     -P "$loom/cmake/StageDefaultPlugins.cmake"
 ctest --test-dir "$Work/host" -R '^platform\.native_export$' --output-on-failure --no-tests=error --output-junit "$Work/export.xml"
