@@ -8,8 +8,8 @@ on:
 permissions:
   contents: read
 env:
-  LOOM_REVISION: c04b8bd48b89961a93b49b3ca866d5e623b6510f15b1edc3b0dc49eef0d90509
-  CONTRACTS_REVISION: 2d8088672a0e1dda287b695ecc8cc5ed0acadb93
+  LOOM_REVISION: ca10a013a577ad2cb1b82d0fac4b98b9b32bdd1015fa8841314372b6fb543588
+  CONTRACTS_REVISION: 65e25a36aeb5c1dd747aa2750e38ec38f69a4a16
 jobs:
   services:
     strategy:
@@ -38,7 +38,7 @@ jobs:
           ref: ${{ env.LOOM_REVISION }}
           path: loom
           persist-credentials: false
-      - name: Test all services and the optional adapter
+      - name: Test all five services including SQLite storage
         if: runner.os == 'Linux'
         run: |
           (cd loom && cmake --preset core-gcc-release && cmake --build --preset core-gcc-release --target plugin_runtime_core --parallel 3)
@@ -54,8 +54,8 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           $sdk = Join-Path $env:RUNNER_TEMP 'sdk'
           $vs = Join-Path $env:RUNNER_TEMP 'WorkbenchBuildTools'
-          Invoke-WebRequest 'https://github.com/03PIE-Eve/Loom/releases/download/sdk-v2.1.0/Workbench-SDK-2.1.0-windows-x64.zip' -OutFile sdk.zip
-          if ((Get-FileHash sdk.zip).Hash -ine 'eae4a4604e666391920e9bf6ae231f621b4308fa87b24f6ddfebdba2e8b1d433') {
+          Invoke-WebRequest 'https://github.com/03PIE-Eve/Loom/releases/download/sdk-v2.2.0/Workbench-SDK-2.2.0-windows-x64.zip' -OutFile sdk.zip
+          if ((Get-FileHash sdk.zip).Hash -ine '59c174a202c4ec1e306b1c67969e3ac45f1f540639e7dd9b87a7a75d7e7bb57a') {
             throw 'SDK checksum mismatch'
           }
           Expand-Archive sdk.zip $sdk
@@ -90,19 +90,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: 03PIE-Eve/Loom-Runtime-Logs
-          ref: 516b1f9e9a8b95e70cf488837186f71a4f797869
+          ref: 038ec1fdc665481a7ddc4b9bf9f8f5c2d0fea877
           path: peers/Loom-Runtime-Logs
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: 03PIE-Eve/Loom-Workspace-Extensions
-          ref: 57a6d800c52a89eb81a3fa49186c9a576f8af68a
+          ref: 3d6cba09f387a37286335547aec7f1245f1b02ff
           path: peers/Loom-Workspace-Extensions
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: 03PIE-Eve/Loom-Desktop-Ela
-          ref: ff341d8e57a29a711d5043009d9ec8aec15caf6c
+          ref: 7b7c2cd48cf80067be21a731204f059e3aa62f48
           path: peers/Loom-Desktop-Ela
           persist-credentials: false
       - name: Set up the matching Qt and MSVC toolchain
