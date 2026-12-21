@@ -49,7 +49,7 @@ struct Environment {
     std::shared_ptr<Document> doc = std::make_shared<Document>();
     std::optional<pr::Context> actor, stranger;
     pr::RealmMap routing;
-    std::optional<pr::Instance> business, publisher, caller, permission, observer;
+    std::optional<pr::Instance> business, publisher, caller, permission, observer, registry;
     std::optional<pr::ServiceRef<Capabilities>> directory;
 
     /** @brief 按公开 Core 入口登记并装配，主动覆盖目录依赖晚于使用者出现的时序。 */
@@ -77,7 +77,7 @@ struct Environment {
             observer = add("trace", tracePlugin().runtime());
             add("tasks", taskPlugin().runtime());
         }
-        add("registry", capabilityPlugin([this](const pr::Context&) { return scheduler; }).runtime());
+        registry = add("registry", capabilityPlugin([this](const pr::Context&) { return scheduler; }).runtime());
         caller = add("caller", pr::Runtime([this](pr::Context ctx){
             actor = ctx;
             directory = ctx.consume<Capabilities>(capabilityKey).value();
@@ -231,6 +231,10 @@ void authorization(Environment& env)
     CHECK(env.kernel.services().find<Traces>(traceKey).hasValue());
     env.permission = env.kernel.remount(*env.permission).value();
     env.pump();
+    CHECK(!consent.withService([](Consent&) {}).hasValue());
+    env.kernel.services().find<Consent>(consentKey).value().withService([&](Consent& current) {
+        CHECK(!current.withdraw(*env.actor, prior) && !current.withdraw(*env.actor, revoke));
+    }).value();
     deny(prior);
     CHECK(env.doc->reads == 2);
     CHECK(env.call(env.approve(), std::make_shared<Receipt>()).tryResult()->hasValue());
@@ -389,6 +393,70 @@ void tasks(Environment& env)
     CHECK(!next.tryResult()->hasValue() && late->result.empty());
 }
 
+/** @brief 所有槽都在运行或等取消回执时，拒绝新工作。迟到结算不能改变终态或复用后的槽。 */
+void taskCapacity(Environment& env)
+{
+    const auto ref = env.kernel.services().find<Tasks>(taskKey).value();
+    const auto first = pr::allocateOperationId();
+    const auto next = pr::allocateOperationId();
+    ref.withService([&](Tasks& book) {
+        auto old = book.begin(*env.actor, first).value();
+        for (int i = 1; i < 512; ++i) book.begin(*env.actor, pr::allocateOperationId()).value();
+        CHECK(!book.begin(*env.actor, next).hasValue());
+        CHECK(book.cancel(*env.actor, first));
+        CHECK(!book.begin(*env.actor, next).hasValue());
+        old.settle(JobState::Cancelled);
+        old.settle(JobState::Completed);
+        CHECK(book.inspect(*env.actor, first).value().state == JobState::Cancelled);
+        auto fresh = book.begin(*env.actor, next).value();
+        CHECK(!book.inspect(*env.actor, first));
+        CHECK(!old.progress.report(40));
+        old.settle(JobState::Failed);
+        CHECK(fresh.progress.report(40));
+        fresh.settle(JobState::Completed);
+        fresh.settle(JobState::Failed);
+        const auto final = book.inspect(*env.actor, next).value();
+        CHECK(final.state == JobState::Completed && final.percent == 100 && !fresh.progress.report(60));
+    }).value();
+}
+
+/** @brief 目录撤回须等待在途动作。重建后业务本身继续运行，旧授权、旧引用和迟到进度失效。 */
+void directoryRetirement(Environment& env)
+{
+    const auto original = env.business->snapshot().value();
+    const auto oldDirectory = *env.directory;
+    const auto proposal = env.review();
+    const auto oldApproval = env.approve(proposal);
+    env.doc->delay.emplace();
+    auto receipt = std::make_shared<Receipt>();
+    auto pending = env.call(env.approve(), receipt);
+    CHECK(!pending.isReady() && env.doc->current);
+    const auto progress = *env.doc->current;
+    auto draining = env.registry->stop();
+    env.pump();
+    CHECK(!draining.isReady() && !pending.isReady());
+    env.doc->delay->resolve();
+    env.pump();
+    CHECK(draining.tryResult()->value().quiescent);
+    CHECK(!pending.tryResult()->hasValue() && receipt->result.empty() && !progress.report(50));
+    CHECK(env.caller->snapshot().value().state == pr::InstanceState::Pending);
+    CHECK(env.publisher->snapshot().value().state == pr::InstanceState::Pending);
+    env.registry = env.kernel.remount(*env.registry).value();
+    env.pump();
+    CHECK(!oldDirectory.withService([](Capabilities&) {}).hasValue());
+    CHECK(!env.actor->consume<Endpoint>(documentKey).hasValue());
+    const auto fresh = env.review();
+    CHECK(fresh.capability.revision != proposal.capability.revision);
+    CHECK(!env.call(oldApproval, std::make_shared<Receipt>()).tryResult()->hasValue());
+    CHECK(env.doc->reads == 1);
+    env.doc->delay.reset();
+    auto result = std::make_shared<Receipt>();
+    CHECK(env.call(env.approve(fresh), result).tryResult()->hasValue());
+    CHECK(result->result == good && env.doc->reads == 2 && !progress.report(80));
+    const auto after = env.business->snapshot().value();
+    CHECK(original.instance == after.instance && original.epoch == after.epoch);
+}
+
 } // namespace
 
 /** @brief 每个用例在独立进程中运行，失败输出可复核的断言。 */
@@ -402,6 +470,8 @@ int main(int argc, char** argv)
         else if (mode == "authorization") authorization(env);
         else if (mode == "lifecycle") lifecycle(env);
         else if (mode == "tasks") tasks(env);
+        else if (mode == "capacity") taskCapacity(env);
+        else if (mode == "directory") directoryRetirement(env);
         else if (mode == "optional") optionalServices(env);
         else if (mode == "observation") observation(env);
         else throw std::invalid_argument("unknown test");
