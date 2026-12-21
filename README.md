@@ -87,7 +87,11 @@ ctest --test-dir build/base --output-on-failure
 
 存储为同步短事务，单批最多 64 个键、1 MiB 数据。原生包在用户工作台数据目录的 `org.loom.platform.storage/records.sqlite` 中，按模块和插件标识划分命名空间。不同工作区内同一插件共享数据。替换中的候选不能提前访问在线目录和数据。业务代码应在候选提交后重新装配发布者。
 
-[服务回归](tests/services.cpp)包含停用与重挂、审批范围与协作取消。重点检查 platform.optional 和 platform.observation 的运行代次及真实调用结果。[存储回归](tests/storage.cpp)检查事务回滚、命名空间和重启重开。
+[服务回归](tests/services.cpp)覆盖审批的晚到答复和跨代失效、在途撤回、协作取消和目录重建。任务表只保留 512 个槽，满载时拒绝新任务。请求取消尚未释放槽，结算后才能复用，旧回调不能改写终态。目录重挂后原业务实例和代次保持，新发布必须重新审批。
+
+[存储回归](tests/storage.cpp)在临时库的真实写事务内请求停用，分别覆盖提交与第二个键冲突后的回滚。事务及服务借用结束后连接关闭，重挂后仅新引用可按原命名空间读回数据。测试进程单独订阅 SQLite 事件，不向产品引入调试接口。
+
+以上四项服务沿用 `recreate`。同一镜像下的退役和重建已经覆盖，跨 DLL 换版尚缺事务连接、任务回执、授权和发布者在不同镜像之间的恢复验证。只允许观测服务按下方条件跨版接管。
 
 业务夹具 [document.stats](tests/native/stats.cpp) 直接统计草稿词数。[document.export](tests/native/export.cpp) 由 Task 管理取消和原子提交。菜单与脚本调用同一端点，业务夹具不随服务发布。AI 适配及第三个调用方的验收由独立的 [Loom-AI-Capability-Bridge](https://github.com/03PIE-Eve/Loom-AI-Capability-Bridge) 维护。
 
