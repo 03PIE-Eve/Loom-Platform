@@ -3,33 +3,12 @@
  */
 #include "loom_platform/plugins.hpp"
 #include "internal.hpp"
-#include <deque>
 
 namespace loom::platform {
-namespace {
-/** @brief 按请求阶段记录最近 512 个事件。 */
-class Buffer final : public Traces {
-public:
-    /** @brief 按事件发生顺序追加，超限时丢弃最老记录。 */
-    void append(const TraceRecord& record)
-    {
-        if (history_.size() >= 512) history_.pop_front();
-        history_.push_back(record);
-    }
-    /** @brief 复制隔离快照，避免暴露内部队列生命周期。 */
-    std::vector<TraceRecord> recent() const override
-    {
-        return {history_.begin(), history_.end()};
-    }
-private:
-    std::deque<TraceRecord> history_;
-};
-} // namespace
-
-Plugin tracePlugin()
+Plugin tracePlugin(std::shared_ptr<TraceBuffer> restored)
 {
-    return {[](pr::Context context) {
-        auto buffer = std::make_shared<Buffer>();
+    return {[restored = std::move(restored)](pr::Context context) {
+        auto buffer = restored ? restored : std::make_shared<TraceBuffer>();
         auto result = context.provide<Traces>(traceKey, buffer);
         if (!result.hasValue()) return pr::failedTask(result.error());
 

@@ -131,26 +131,65 @@ jobs:
           name: native-test-results
           path: ${{ runner.temp }}/p1/*.xml
 
+  hot-update:
+    needs: native
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: 03PIE-Eve/Loom
+          ref: 3c7d30b4e19f0c2378ae169b1646095c59d06e2c20f414a0053aa7139afcc47f # Loom 2.2.8
+          path: loom
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: 03PIE-Eve/Loom-Platform-Contracts
+          ref: ${{ env.CONTRACTS_REVISION }}
+          path: contracts
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: platform-services-windows-x64
+          path: release
+      - name: Test real DLL replacement, binding retirement and recovery
+        shell: pwsh
+        run: ./loom/tests/installed_update/verify.ps1 -Project .
+      - if: always()
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
+        with:
+          name: hot-update-evidence
+          path: build/evidence
+          if-no-files-found: warn
+
   stage:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
-    needs: [services, native]
+    needs: [services, native, hot-update]
     runs-on: ubuntu-24.04
     permissions:
       actions: read
       contents: write
     steps:
-      - name: Attach the five tested service packages to the matching draft
+      - name: Stage the tested observer and the four unchanged official packages
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh run download "$GITHUB_RUN_ID" --name platform-services-windows-x64
-          files=(loom_platform_{permission,capability,task,storage,observability}.pluginpkg)
-          version=$(
-            for file in "${files[@]}"; do unzip -p "$file" module.json; done |
-              jq -ers 'map(.moduleVersion) | unique | select(length == 1) | first'
-          )
+          set -euo pipefail
+          gh run download "$GITHUB_RUN_ID" --name platform-services-windows-x64 --dir candidate
+          gh release download v0.2.0 --pattern '*.pluginpkg' --pattern SHA256SUMS --dir previous
+          (cd previous && echo '536fa7c7e6d27958cbd1f41d89ec992cbd7fa199bebda9fb5ffdf7bf7defd675  SHA256SUMS' | sha256sum -c - && sha256sum -c SHA256SUMS)
+          for service in permission capability task storage; do
+            cp "previous/loom_platform_${service}.pluginpkg" .
+          done
+          observer=loom_platform_observability.pluginpkg
+          cp "candidate/$observer" .
+          version=$(unzip -p "$observer" module.json | jq -er 'select(.moduleId == "org.loom.platform.observability") | .moduleVersion')
           test "$(gh release view "v$version" --json isDraft,targetCommitish --jq 'select(.isDraft) | .targetCommitish')" = "$GITHUB_SHA"
+          files=(loom_platform_{permission,capability,task,storage,observability}.pluginpkg)
           sha256sum "${files[@]}" > SHA256SUMS
           gh release upload "v$version" "${files[@]}" SHA256SUMS
