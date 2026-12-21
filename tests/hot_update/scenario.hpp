@@ -15,7 +15,6 @@ inline constexpr bool transfersState = true;
 
 using Primary = platform::Traces;
 inline const ServiceKey primaryKey = platform::traceKey;
-inline const QStringList companions{"permission", "capability", "task"};
 
 /** @brief 不提供审批票据，目录必须记录拒绝且不得进入此业务端点。 */
 struct Endpoint final : platform::Endpoint {
