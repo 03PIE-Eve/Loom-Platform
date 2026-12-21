@@ -82,7 +82,10 @@ struct Scenario {
                 for (const auto& binding : row.consumers) {
                     for (const auto& consumer : tree.instances) {
                         if (consumer.instance != binding.instance || consumer.parent != provider) continue;
-                        CHECK(!connected && consumer.state == InstanceState::Active && binding.managed);
+                        CHECK(!connected && binding.managed);
+                        // 服务租约可先于观察回调的激活完成。等同一代进入活跃状态后再调用。
+                        if (consumer.state != InstanceState::Active) return false;
+                        CHECK(consumer.epoch == binding.epoch && !binding.activeCalls);
                         connected = binding.instance;
                     }
                 }
