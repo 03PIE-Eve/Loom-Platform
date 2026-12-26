@@ -12,6 +12,10 @@ namespace loom::platform::snapshot {
 inline constexpr char schemaId[] = "loom.platform.observability.events";
 inline constexpr std::uint32_t version = 1;
 
+/** @brief 激活前按完整快照替换实例缓存，失败时保留原缓存。 */
+PluginRuntimeStatus restore(std::shared_ptr<TraceBuffer>& buffer, const PluginRuntimeStateSchemaV1* schema,
+                            PluginRuntimeBytesV1 json) noexcept;
+
 /** @brief 按记录的先后顺序保存纯值。V1 使用固定的五列，避免把业务对象带过 DLL 边界。 */
 inline QByteArray encode(const Traces& traces)
 {

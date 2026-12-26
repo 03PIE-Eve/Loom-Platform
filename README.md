@@ -2,18 +2,18 @@
 
 五个 C++17 通用服务各自生成一个可安装的 Qt 原生包。装配方也可用同一份定义在 Kernel 内登记 Runtime。平台与测试均可在不下载任何 AI 仓库的条件下运行。见[设计记录](DESIGN.md)。
 
-## 安装 0.2.1 原生服务集
+## 安装 0.2.2 原生服务集
 
-推荐 [Loom 2.2.8](https://github.com/03PIE-Eve/Loom/releases/tag/v2.2.8) Windows x64 工作台（契约 9）。Loom 2.1.0（契约 8）请继续使用 [0.1.0](https://github.com/03PIE-Eve/Loom-Platform/releases/tag/v0.1.0)。不同工作台契约的原生包不能混装。
+推荐 [Loom 2.2.9](https://github.com/03PIE-Eve/Loom/releases/tag/v2.2.9) Windows x64 工作台（契约 9）。Loom 2.1.0（契约 8）请继续使用 [0.1.0](https://github.com/03PIE-Eve/Loom-Platform/releases/tag/v0.1.0)。不同工作台契约的原生包不能混装。
 
-从[发行页](https://github.com/03PIE-Eve/Loom-Platform/releases/tag/v0.2.1)下载所需的 `.pluginpkg` 和 `SHA256SUMS`，也可以用 GitHub CLI 一次下载五个包。核对摘要后，在扩展管理器中逐个选择本地包。无需解压或安装开发契约。
+从[发行页](https://github.com/03PIE-Eve/Loom-Platform/releases/tag/v0.2.2)下载所需的 `.pluginpkg` 和 `SHA256SUMS`，也可以用 GitHub CLI 一次下载五个包。核对摘要后，在扩展管理器中逐个选择本地包。无需解压或安装开发契约。
 
 ```powershell
-gh release download v0.2.1 -R 03PIE-Eve/Loom-Platform -p '*.pluginpkg' -p SHA256SUMS
+gh release download v0.2.2 -R 03PIE-Eve/Loom-Platform -p '*.pluginpkg' -p SHA256SUMS
 Get-FileHash -Algorithm SHA256 .\*.pluginpkg
 ```
 
-需要调用业务能力时先装 Permission，再装 Capability。带进度和取消的发布者还需要 Task。Storage 和 Observability 按需安装。服务本身不添加业务命令。本次只有 Observability 更新到 0.2.1，其他四项沿用 0.2.0，无需重装。
+需要调用业务能力时先装 Permission，再装 Capability。带进度和取消的发布者还需要 Task。Storage 和 Observability 按需安装。服务本身不添加业务命令。本次只有 Observability 更新到 0.2.2，其他四项沿用 0.2.0，无需重装。
 
 已加载的 Observability 0.2.0 首次升级后请完全退出再打开工作台。0.2.1 起的兼容版本可经工作台审阅后空闲换版，保留最近 512 条操作阶段，失败恢复也保留。追踪只在本次进程内有效，重开后清空。没有 Capability 时服务仍可查询历史。
 
@@ -97,4 +97,4 @@ ctest --test-dir build/base --output-on-failure
 
 ## 空闲换版复验
 
-使用 `verify.yml` 的 Windows 作业。将正式构建制品放到 `release`，按工作流的提交检出 `loom` 和 `contracts`，运行 `./loom/tests/installed_update/verify.ps1 -Project .`。测试预设仅构建观测对照包，不依赖 SQLite。完整的五项原生服务和存储测试仍由原生作业构建。0.2.2 与 0.2.3 为本轮隔离样本，禁止作为发行资产。
+使用 `verify.yml` 的 Windows 作业。将正式构建制品放到 `release`，按工作流的提交检出 `loom` 和 `contracts`，运行 `./loom/tests/installed_update/verify.ps1 -Project .`。测试预设仅构建观测对照包，不依赖 SQLite。完整的五项原生服务和存储测试仍由原生作业构建。从正式版 0.2.1 更新到待发布的 0.2.2。联装时先生成 513 条事件，再逐条检查换版后的最近 512 条记录。用隔离的 0.2.3 和 0.2.4 分别验证导入和激活失败，两包均不得发布。

@@ -9,7 +9,8 @@ namespace pilot {
 namespace platform = loom::platform;
 inline constexpr auto moduleId = "org.loom.platform.observability";
 inline constexpr auto pluginId = "org.loom.platform.observability";
-inline constexpr auto oldVersion = "0.2.0", firstVersion = "0.2.1", nextVersion = "0.2.2", failedVersion = "0.2.3";
+inline constexpr auto oldVersion = "0.2.0", firstVersion = "0.2.1", nextVersion = "0.2.2";
+inline constexpr FailureVersions failures{"0.2.4", "0.2.3"};
 inline constexpr auto oldPolicy = "recreate";
 inline constexpr bool transfersState = true;
 
@@ -97,7 +98,7 @@ struct Scenario {
         }, "missing observer");
     }
 
-    /** @brief 逐条复核旧记录，再生成新拒绝，确保一次调用恰好新增一行，冷启动不带上次记录。 */
+    /** @brief 先核对旧记录，再让历史越过容量上限，逐项验证换版和两次回退都保留最后 512 条。 */
     void verify(Kernel& kernel, const char* phase, bool integrated)
     {
         const auto traces = kernel.services().find<Primary>(primaryKey).value();
@@ -116,12 +117,17 @@ struct Scenario {
         checkHistory();
         if (integrated) {
             checkObserver(kernel);
-            auto receipt = std::make_shared<platform::Receipt>();
-            const auto denied = settled(catalog->invoke([&](auto& directory) {
-                return directory.call(*actor, "sample.execute", {}, {}, receipt);
-            }));
-            CHECK(!denied->hasValue() && receipt->operation.valid());
-            events.push_back(receipt->operation);
+            constexpr size_t limit = 512;
+            const size_t count = std::string(phase) == "first" ? limit + 1 : 1;
+            for (size_t i = 0; i < count; ++i) {
+                auto receipt = std::make_shared<platform::Receipt>();
+                const auto denied = settled(catalog->invoke([&](auto& directory) {
+                    return directory.call(*actor, "sample.execute", {}, {}, receipt);
+                }));
+                CHECK(!denied->hasValue() && receipt->operation.valid());
+                events.push_back(receipt->operation);
+                if (events.size() > limit) events.erase(events.begin());
+            }
             checkHistory();
             tasks->withService([&](auto& book) {
                 const auto status = book.inspect(*actor, operation).value();

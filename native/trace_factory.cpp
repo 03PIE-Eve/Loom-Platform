@@ -25,12 +25,7 @@ public:
     /** @brief 无效输入不会覆盖此前已校验的缓存。 */
     PluginRuntimeStatus restoreState(const PluginRuntimeStateSchemaV1* schema, PluginRuntimeBytesV1 json) noexcept override
     {
-        try {
-            auto restored = snapshot::decode(schema, json);
-            if (!restored) return PLUGIN_RUNTIME_E_INVALID_ARGUMENT;
-            buffer_ = std::move(restored);
-            return PLUGIN_RUNTIME_OK;
-        } catch (...) { return PLUGIN_RUNTIME_E_FAILED; }
+        return snapshot::restore(buffer_, schema, json);
     }
 private:
     std::shared_ptr<TraceBuffer> buffer_ = std::make_shared<TraceBuffer>();
