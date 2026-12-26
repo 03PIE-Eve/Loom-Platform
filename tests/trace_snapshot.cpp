@@ -32,6 +32,11 @@ void validate()
     const auto encoded = snapshot::encode(buffer);
     auto copy = snapshot::decode(&schema, bytes(encoded));
     CHECK(copy && snapshot::encode(*copy) == encoded);
+    const auto previous = copy;
+    CHECK(snapshot::restore(copy, &schema, bytes("invalid")) == PLUGIN_RUNTIME_E_INVALID_ARGUMENT);
+    CHECK(copy == previous && snapshot::encode(*copy) == encoded);
+    CHECK(snapshot::restore(copy, &schema, bytes(encoded)) == PLUGIN_RUNTIME_OK);
+    CHECK(copy != previous && snapshot::encode(*copy) == encoded);
     const auto records = copy->recent();
     CHECK(records.size() == TraceBuffer::capacity);
     for (std::size_t i = 0; i < records.size(); ++i) {

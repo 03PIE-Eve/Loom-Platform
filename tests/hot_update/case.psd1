@@ -2,10 +2,18 @@
 @{
     Module = 'org.loom.platform.observability'
     Asset = 'loom_platform_observability.pluginpkg'
-    Version = '0.2.1'
+    Version = '0.2.2'
+    StateTransfer = $true
     Manifest = $false
     ContractsVariable = 'LOOM_PLATFORM_CONTRACTS'
     Samples = @(
+        @{
+            Name = 'first'
+            Repository = 'Loom-Platform'
+            Version = '0.2.1'
+            Asset = 'loom_platform_observability.pluginpkg'
+            Sha256 = 'cae37df5a24159cc2d763c78a871ecafb5207f67f2e98f8471cd3cd019222446'
+        },
         @{
             Name = 'old'
             Repository = 'Loom-Platform'
